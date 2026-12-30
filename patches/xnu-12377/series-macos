@@ -1,0 +1,12 @@
+# Board patches on top of the macOS profile only (they change what its window-outside-memory-adoption.patch adds).
+thor-outside-high-group.patch
+thor-memory-above.patch
+thor-memory-loader.patch
+# Safari helpers: app-auth=1, after the macOS profile's macos-app-cryptex.patch.
+thor-app-cryptex-auth.patch
+# Stability fixes, one argument with levels: kfix=1..5 (default off).
+thor-kfix-1-cpufrequency.patch
+thor-kfix-2-shared-cache-signal.patch
+thor-kfix-3-dyld-signal.patch
+thor-kfix-4-fixup-bitmap.patch
+thor-kfix-5-align16k.patch

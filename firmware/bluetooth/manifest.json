@@ -1,0 +1,31 @@
+{
+  "repository": "https://gitlab.com/kernel-firmware/linux-firmware",
+  "commit": "6569e83cfaab540272bc7ae4a28957a00e9f8d1a",
+  "files": {
+    "hmtbtfw20.tlv": {
+      "bytes": 270120,
+      "sha256": "f1c00f4640a5c4e5dc36a2574d3d1d0afcfd1ab58a84f217dce4b1bb73cba981"
+    },
+    "hmtnv20.bin": {
+      "bytes": 9508,
+      "sha256": "c26b340bbc8b617304610c774627ac4879194705eea7a7c7b13e3593903befd9"
+    },
+    "hmtnv20.b10f": {
+      "bytes": 9556,
+      "sha256": "f8d027c5f0ea54456d23b903c55e1a87b06df97ff26b83e3fd02ac6b265b5264"
+    },
+    "hmtnv20.b112": {
+      "bytes": 9556,
+      "sha256": "f8d027c5f0ea54456d23b903c55e1a87b06df97ff26b83e3fd02ac6b265b5264"
+    },
+    "hmtnv20.b201": {
+      "bytes": 9608,
+      "sha256": "eefc6129b92ed191ada72357520d5e6c329508d95c12cc7edde9c52f5a04eec5"
+    },
+    "hmtnv20.b202": {
+      "bytes": 9608,
+      "sha256": "fac87e4e413ef28f4f8a74360429ba8c0c689a993bc0e75af61a55fc32d8f3e7"
+    }
+  },
+  "provenance": "Qualcomm's WCN785x UART firmware as linux-firmware publishes it (WHENCE: BTFW.HAMILTON.2.0.1-00349-WOS_PATCHZ-2, redistributable, LICENSE.qcom). Not the files of the S9U or of sheng. bt/ASK-ARMADA.sh compares them with what the Thor's Linux loads."
+}

@@ -1,0 +1,91 @@
+Validate a page that already carries a signed-text fixup over its original bytes.
+
+native-text-fixup.patch writes a fixup into a page after the page passed code signing validation. A UPL commit without
+UPL_COMMIT_CS_VALIDATED (decmpfs_pagein_compressed, for the resident pages of a compressed block when another page of it is paged
+in) clears vmp_cs_validated, and the next fault hashes the fixed-up bytes: the page is tainted and the process is killed. s9u
+mac8: CODE SIGNING rejected dyld_shared_cache_arm64e.03+0x5de1000 for WindowServer (QuartzCore IOMFBDisplay::needs_update,
+SIGKILL Code Signature Invalid) at 286 s, and loginwindow ended the session; in mac4-mac8 the logout came with the fixup's second
+application, the one run without that second application kept its session. Such a page is now hashed over a copy with the
+original bytes back, as the decmpfs verification in zzzzzzzzzzzzz-sheng-text-fixup-verify.patch.
+
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -7228,7 +7228,56 @@
+ 	}
+ 	return copy;
+ }
++
++/*
++ * A page that already carries a fixup can be validated again: a commit of its UPL that does not hand the validation over
++ * (UPL_COMMIT_CS_VALIDATED) clears vmp_cs_validated of a resident page, as decmpfs_pagein_compressed does for every page of a
++ * compressed file's verification block when another page of the block is paged in. The page's hash then no longer matches, the
++ * page comes out tainted and the process that touches it is killed (s9u mac8: WindowServer on dyld_shared_cache_arm64e.03
++ * +0x5de1000, CODESIGNING Invalid Page, and the session with it). Such a page is validated over a copy with the original bytes.
++ */
++uint32_t cs_text_fixup_revalidated, cs_text_fixup_revalidate_nomem;
+ 
++void
++cs_text_fixup_validate_page(struct vnode *vp, memory_object_t pager, memory_object_offset_t page_offset, const void *data,
++    int *validated_p, int *tainted_p, int *nx_p)
++{
++	/* Called with the page's VM object locked: the copy is taken without waiting, and a page without one is validated as before. */
++	uint8_t *copy = NULL;
++	if (cs_text_fixup_count != 0 && vp != NULLVP && vp->v_name != NULL) {
++		for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
++			const struct cs_text_fixup *f = &cs_text_fixups[i];
++			if (f->offset < page_offset || f->offset + f->length > page_offset + PAGE_SIZE) {
++				continue;
++			}
++			if (strcmp(vp->v_name, f->name) != 0) {
++				continue;
++			}
++			const size_t at = (size_t)(f->offset - page_offset);
++			if (memcmp((const uint8_t *)data + at, f->replacement, f->length) != 0) {
++				continue;
++			}
++			if (copy == NULL) {
++				copy = kalloc_data(PAGE_SIZE, Z_NOWAIT);
++				if (copy == NULL) {
++					os_atomic_inc(&cs_text_fixup_revalidate_nomem, relaxed);
++					break;
++				}
++				memcpy(copy, data, PAGE_SIZE);
++			}
++			memcpy(copy + at, f->original, f->length);
++		}
++	}
++	cs_validate_page(vp, pager, page_offset, copy != NULL ? copy : data, validated_p, tainted_p, nx_p);
++	if (copy != NULL) {
++		kfree_data(copy, PAGE_SIZE);
++		if (os_atomic_inc(&cs_text_fixup_revalidated, relaxed) <= 16) {
++			printf("text-fixup: %s+0x%llx revalidated over the original bytes, validated 0x%x tainted 0x%x\n",
++			    vp->v_name, (unsigned long long)page_offset, *validated_p, *tainted_p);
++		}
++	}
++}
++
+ boolean_t
+ cs_validate_range(
+ 	struct vnode    *vp,
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -9147,7 +9147,7 @@
+ 	validated = 0;
+ 	tainted = 0;
+ 	nx = 0;
+-	cs_validate_page(vnode,
++	cs_text_fixup_validate_page(vnode,
+ 	    pager,
+ 	    mo_offset,
+ 	    (const void *)((const char *)kaddr),
+--- a/osfmk/vm/vm_protos.h
++++ b/osfmk/vm/vm_protos.h
+@@ -286,6 +286,8 @@
+     vm_size_t size,
+     unsigned *result);
+ extern uint32_t cs_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *kva);
++extern void cs_text_fixup_validate_page(struct vnode *vp, memory_object_t pager, memory_object_offset_t page_offset,
++    const void *data, int *validated_p, int *tainted_p, int *nx_p);
+ 
+ /*
+  * Signatures with 16 KiB hash pages on 4 KiB pages, boot argument cs-lazy=1 (bsd/kern/ubc_subr.c): an original 16 KiB

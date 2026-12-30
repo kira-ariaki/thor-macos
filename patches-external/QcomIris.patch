@@ -1,0 +1,1413 @@
+diff --git a/include/QcomIrisDevice.h b/include/QcomIrisDevice.h
+index 2cbe131..a572bdd 100644
+--- a/include/QcomIrisDevice.h
++++ b/include/QcomIrisDevice.h
+@@ -19,6 +19,8 @@ struct QcomIrisBuffer {
+ bool QcomIrisDeviceReady(void);
+ IOLock *QcomIrisDeviceLock(void);
+ struct qcom_iris_core *QcomIrisDeviceCore(void);
++/* Bytes of device addresses all sessions share. */
++uint64_t QcomIrisDeviceSpace(void);
+ /* Wired memory, zeroed, mapped for the VPU and the kernel. */
+ int QcomIrisDeviceAllocate(uint64_t bytes, QcomIrisBuffer *);
+ /* An existing buffer (an IOSurface's memory): prepared and mapped for the VPU from the page holding offset to the one holding its
+diff --git a/kernel/IrisMedia.cpp b/kernel/IrisMedia.cpp
+index b88da5a..3c19951 100644
+--- a/kernel/IrisMedia.cpp
++++ b/kernel/IrisMedia.cpp
+@@ -93,6 +93,8 @@ struct Media {
+     uint32_t width, height, inSize;
+     bool inputOn, outputOn, haveInfo, draining, sourceChange, eos;
+     struct qcom_iris_stream_info info;
++    uint64_t reserved;           /* device addresses set aside (iris_media_reserve), 0 without */
++    unsigned captures;
+     uint32_t inCount, outCount;
+     Slot in[MaxInputs], out[MaxCaptures];
+ #ifdef QCOM_IRIS_ENABLE_ENCODER
+@@ -246,6 +248,8 @@ void eventThread(void *, wait_result_t) {
+     }
+ }
+ 
++uint64_t addressesNow(const Media *m, bool starting);
++
+ /* ---- the firmware's callbacks (the lock held, the interrupt thread) ---- */
+ void inputDone(void *, struct qcom_iris_session *is, const struct qcom_iris_frame *f) {
+     Media *m = ofIris(is);
+@@ -265,7 +269,10 @@ void outputDone(void *, struct qcom_iris_session *is, const struct qcom_iris_fra
+     if (f->error) flags |= BufFlagError;
+     if (f->keyframe) flags |= BufFlagKeyframe;
+     if (f->last) flags |= BufFlagLast;
+-    if (dataSize) iris_media_stats[11] = iris_media_stats[11] + 1;
++    if (dataSize) {
++        iris_media_stats[11] = iris_media_stats[11] + 1;
++        if (m->reserved) m->reserved = addressesNow(m, false);   /* a picture is out: the buffers from before the stream are back */
++    }
+     if (f->error) iris_media_stats[12] = iris_media_stats[12] + 1;
+     if (f->last && m->draining) {
+         m->draining = false;
+@@ -362,6 +369,48 @@ uint32_t outputBytes(const Media *m) {
+     return bytes > m->info.output_size ? bytes : m->info.output_size;
+ }
+ 
++/* Device addresses a decoder session takes, from the library's own sizes: the internal buffers at the stream's size, the reference pictures,
++ * the client's buffers. `starting`: also the internal buffers made before the stream was known, which the firmware gives back only after
++ * the new ones exist (qcom_iris_decoder_start_output). */
++uint64_t addressesFor(enum qcom_iris_codec codec, uint32_t width, uint32_t height, bool ten, uint32_t references, unsigned inputs,
++                      unsigned captures, uint32_t pipes, bool starting) {
++    const uint32_t align = codec == QcomIrisCodecH264 ? 16 : 32;
++    struct qcom_iris_buffer_query q = {};
++    q.codec = codec;
++    q.src_width = alignUp(width, align); q.src_height = alignUp(height, align);
++    q.dst_width = alignUp(width, 128); q.dst_height = alignUp(height, 32);
++    q.num_vpp_pipe = pipes; q.max_mbpf = 8192 * 4352 / 256; q.stage = 2;
++    q.output_min_count = qcom_iris_buffer_count(&q, QcomIrisBufOutput);
++    const auto bytes = [&](enum qcom_iris_buffer type) {
++        const uint64_t size = qcom_iris_buffer_size(&q, type);
++        return size ? uint64_t(alignUp(uint32_t(size), 4096)) * qcom_iris_buffer_count(&q, type) : 0;
++    };
++    static const enum qcom_iris_buffer types[] = {QcomIrisBufBin, QcomIrisBufComv, QcomIrisBufNonComv, QcomIrisBufLine, QcomIrisBufPartial};
++    const auto internals = [&] {
++        uint64_t sum = 0;
++        for (const auto type : types)
++            if (type != (codec == QcomIrisCodecAv1 ? QcomIrisBufNonComv : QcomIrisBufPartial)) sum += bytes(type);
++        return sum;
++    };
++    uint64_t total = bytes(QcomIrisBufPersist) + uint64_t(alignUp(qcom_iris_buffer_size(&q, QcomIrisBufInput), 4096)) * inputs;
++    if (starting) total += internals();
++    q.ten_bit = ten;
++    q.fw_min_count = references;
++    q.output_min_count = qcom_iris_buffer_count(&q, QcomIrisBufOutput);
++    return total + internals() + bytes(QcomIrisBufDpb) + uint64_t(alignUp(qcom_iris_buffer_size(&q, QcomIrisBufOutput), 4096)) * captures;
++}
++uint64_t addressesNow(const Media *m, bool starting) {
++    return addressesFor(m->codec, m->info.coded_width, m->info.coded_height, tenBit(m), m->iris.fw_min_count, m->inCount, m->captures,
++                        m->iris.num_vpp_pipe, starting);
++}
++bool roomFor(const Media *self, uint64_t bytes) {
++#ifdef QCOM_IRIS_HEAP_TABLES
++    if (!gTable) return false;
++#endif
++    for (unsigned i = 0; i < MaxSessions; ++i) if (gTable[i].used && &gTable[i] != self) bytes += gTable[i].reserved;
++    return bytes <= QcomIrisDeviceSpace();
++}
++
+ #ifdef QCOM_IRIS_ENABLE_ENCODER
+ void encUpdateSizes(Media *m) {
+     const uint32_t align = m->codec == QcomIrisCodecH264 ? 16u : 32u;
+@@ -695,6 +744,11 @@ int streamOn(Media *m, uint32_t type) {
+     }
+     if (type != TypeCaptureMplane || !m->haveInfo) return Einval;
+     if (m->outputOn) return 0;
++    if (m->reserved) {   /* the stream's own reference count is known now */
++        const uint64_t need = addressesNow(m, true);
++        if (!roomFor(m, need)) return Enomem;
++        m->reserved = need;
++    }
+     if (const int e = qcom_iris_decoder_start_output(&m->iris, m->info.output_width, m->info.output_height)) return e < 0 ? -e : Eio;
+     m->outputOn = true;
+     /* iris_vb2_start_streaming: the buffers queued before the port streamed go to the firmware now. */
+@@ -827,6 +881,25 @@ int iris_media_open(unsigned device, uint32_t *session) {
+     return m ? 0 : Ebusy;
+ }
+ 
++int iris_media_reserve(unsigned device, uint32_t session, uint32_t pixelformat, uint32_t width, uint32_t height, bool ten, unsigned captures) {
++    if (device != IrisMediaDecoder) return Enodev;
++    const enum qcom_iris_codec codec = pixelformat == FourccH264 ? QcomIrisCodecH264 : pixelformat == FourccHevc ? QcomIrisCodecHevc :
++                                       pixelformat == FourccVp9 ? QcomIrisCodecVp9 : QcomIrisCodecAv1;
++    /* The reference count is not known before the stream is parsed: the most a level allows up to 1080p, above it 9 (the aerials' 4K: 8). */
++    const uint32_t references = uint64_t(width) * height <= 1920 * 1088 ? 17 : 9;
++    IOLockLock(lock());
++    Media *m = find(session);
++    struct qcom_iris_core *core = QcomIrisDeviceCore();
++    int r = !m ? Enoent : !core ? Enodev : 0;
++    if (!r) {
++        const uint64_t need = addressesFor(codec, width, height, ten, references, 4, captures, core->num_vpp_pipe ? core->num_vpp_pipe : 4, true);
++        if (!roomFor(m, need)) r = Enomem;
++        else { m->reserved = need; m->captures = captures; }
++    }
++    IOLockUnlock(lock());
++    return r;
++}
++
+ int iris_media_close(unsigned device, uint32_t session) {
+ #ifdef QCOM_IRIS_ENABLE_ENCODER
+     if (device >= IrisMediaDevices) return Enodev;
+@@ -843,6 +916,7 @@ int iris_media_close(unsigned device, uint32_t session) {
+         closeIris(m);
+         unmapQueue(m, true);
+         unmapQueue(m, false);
++        m->reserved = 0;
+         m->used = false;
+         iris_media_stats[1] = iris_media_stats[1] + 1;
+     }
+diff --git a/kernel/IrisMedia.h b/kernel/IrisMedia.h
+index 3d41c8c..8bfc320 100644
+--- a/kernel/IrisMedia.h
++++ b/kernel/IrisMedia.h
+@@ -24,6 +24,9 @@ void iris_media_set_sink(unsigned device, void (*sink)(void *context, const uint
+ int iris_media_open(unsigned device, uint32_t *session);
+ int iris_media_close(unsigned device, uint32_t session);
+ int iris_media_ioctl(unsigned device, uint32_t session, uint32_t code, void *payload, uint32_t out, uint32_t in);
++/* Before S_FMT: device addresses for a stream of this size with `captures` picture buffers set aside. ENOMEM (12) when the open sessions
++ * leave too few: two sessions that each fit alone must not both start and run out in the middle. */
++int iris_media_reserve(unsigned device, uint32_t session, uint32_t pixelformat, uint32_t width, uint32_t height, bool tenBit, unsigned captures);
+ /* VIDIOC_QBUF of a USERPTR buffer: `memory` holds the plane (prepared by the caller, at least the plane's length). */
+ int iris_media_qbuf(unsigned device, uint32_t session, void *v4l2_buffer, IOMemoryDescriptor *memory);
+ #endif
+diff --git a/kernel/VtHost.cpp b/kernel/VtHost.cpp
+index 62d6a56..3d7dc52 100644
+--- a/kernel/VtHost.cpp
++++ b/kernel/VtHost.cpp
+@@ -55,6 +55,10 @@ using namespace vtwire;
+ 
+ extern "C" {
+ 
++// The GPU driver's: imported pages were written by DMA. Absent without that driver.
++void native_adreno_note_outside_write(void) __attribute__((weak_import));
++// The same for one surface, named by the physical page at its base (0: unknown, every surface).
++void native_adreno_note_outside_write_at(uint64_t firstPage) __attribute__((weak_import));
+ int proc_selfpid(void);
+ ipc_space_t get_task_ipcspace(task_t task);
+ kern_return_t mach_port_deallocate(ipc_space_t space, mach_port_name_t name);
+@@ -98,7 +102,12 @@ void failed(uint32_t stage, int32_t value) {
+     vt_host_errors = vt_host_errors + 1;
+     vt_host_error_stage = stage;
+     vt_host_error_value = value;
+-    if (vt_host_errors < 40) IOLog("vt: stage %u failed: %d\n", stage, value);
++    // The first 8 of every stage: a stage repeated thousands of times (6) must not hide the first of another (8, T185B).
++    static uint8_t told[128];
++    if (stage < sizeof told && __atomic_load_n(&told[stage], __ATOMIC_RELAXED) < 8) {
++        __atomic_fetch_add(&told[stage], 1, __ATOMIC_RELAXED);
++        IOLog("vt: stage %u failed: %d\n", stage, value);
++    }
+ }
+ 
+ // The board offers no encoder device (IrisMedia.h has the decoder alone): the encoder's half is compiled out, which keeps its code
+@@ -196,6 +205,11 @@ constexpr unsigned MaxBacklog = 32;
+ constexpr unsigned MaxReplay = 16;
+ constexpr uint32_t MaxReplayBytes = 16 << 20;
+ constexpr uint32_t ShedMs = 500;
++// A session that cannot go on ends in an error (die), its frames handed back with it and every later one refused: after ResyncDrops frames
++// dropped in a row waiting for a sync sample, ErrorRuns device failures without a picture between, or StallMs in which the device, holding
++// every buffer of both queues, gave none back while frames wait.
++constexpr uint32_t ResyncDrops = 600, ErrorRuns = 3, StallMs = 5000;
++constexpr int32_t DeadError = -12911;   // kVTVideoDecoderMalfunctionErr
+ constexpr uint32_t DbufPauseMs = 500;
+ // vt-max-fps=N selects an explicit delivery limit. Sessions otherwise deliver
+ // decoded frames at the stream's rate. Reference pictures remain in the decoder.
+@@ -370,6 +384,8 @@ struct Mapped {
+     // A CAPTURE buffer that is one of the guest's pool surfaces (Session::direct): its pages in the guest process, wired; the
+     // pixel buffer's UUID, which the frame decoded into it is handed over (Demt) with.
+     IOMemoryDescriptor *memory = nullptr;
++    IOMemoryDescriptor *head = nullptr;   // the surface's first page, wired, where the picture starts further in
++    uint64_t firstPage = 0;               // its physical address, by which the GPU driver knows the surface; 0 unknown
+     uint32_t surfaceId = 0;
+     uint8_t uuid[16] = {};
+ };
+@@ -461,9 +477,18 @@ struct Session {
+     // last went out with pixels.
+     uint32_t statIn = 0, statOut = 0, statDropped = 0;
+     uint64_t lastOutAt = 0;
++    // Where a session's time goes, for its last line (logEnd), in mach_absolute_time units. busy: the device held at least one frame whose
++    // picture was not out. The rest is the worker's, which does nothing else meanwhile: waiting for the guest's next surface, cache
++    // maintenance over a picture, giving a surface to the device (its mapping and one more cache pass).
++    struct Spent { uint64_t busy = 0, surface = 0, flush = 0, give = 0, busySince = 0; unsigned inDevice = 0, pictures = 0; } spent;
++    // The steps up to the first picture (mach_absolute_time), logged once a session: given to the device, the stream's format known,
++    // the pictures' surfaces taken, those mapped and queued, the output streaming (its reference pictures and working buffers made).
++    struct First { uint64_t given = 0, format = 0, surfaces = 0, queued = 0, streaming = 0; bool logged = false; } first;
+     uint8_t shed = 0;          // temporal layers given up below keptLayer's own choice because the session fell behind
+     uint64_t shedAfter = 0;    // the next shedding not before this (mach_absolute_time)
+-    uint64_t resumeAfter = 0;   // a start again the device refused: the next try not before this (mach_absolute_time)
++    int32_t dead = 0;          // the error this session ended with (die); a new dsta clears it
++    uint32_t resyncDrops = 0, errorRuns = 0, dropLogged = 0;
++    uint64_t progressAt = 0;   // the device last gave a buffer back, or was started
+     uint64_t dbufPauseUntil = 0;   // emitFrame: no Dbuf before this, after one went unanswered
+     uint8_t *startMessage = nullptr;
+     uint32_t startSize = 0;
+@@ -572,6 +597,10 @@ void mediaSink(void *context, const uint8_t *event, uint32_t size) {
+         if (!s || !s->open || s->device != device || s->v4l2 != session) continue;
+         IOLockLock(s->lock);
+         if (s->eventHead - s->eventTail < 64) s->events[s->eventHead++ % 64] = e;
++        if (e.kind == MediaEvtDqbuf && e.type == TypeCaptureMplane && (e.bytesused || (e.flags & BufFlagError))) {
++            ++s->spent.pictures;
++            if (s->spent.inDevice && !--s->spent.inDevice) s->spent.busy += mach_absolute_time() - s->spent.busySince;
++        }
+         IOLockUnlock(s->lock);
+         IOLockWakeup(s->lock, &s->events, false);
+     }
+@@ -642,6 +671,7 @@ void giveSgList(IOBufferMemoryDescriptor *list) {
+ void unmapBuffer(Session *s, Mapped &m) {
+     if (m.buffer) { m.buffer->complete(); m.buffer->release(); }
+     if (m.memory) { m.memory->complete(); m.memory->release(); }
++    if (m.head) { m.head->complete(); m.head->release(); }
+     if (m.sharedSg && m.sg) { giveSgList(m.sg); m.sg = nullptr; }
+     OSSafeReleaseNULL(m.sg);
+     __atomic_store_n(&m.surfaceId, 0u, __ATOMIC_RELEASE);
+@@ -856,7 +886,9 @@ bool takeSurface(Session *s, unsigned index) {
+     Writer w(message, sizeof message);
+     w.header(cc("Dbuf"), FlagHostRequest, s->uuid, request);
+     w.s64(cc(",frm"), 0);   // the guest answers from the pool whatever the frame (VTDecoderSessionCreatePixelBufferWithOptions)
++    const uint64_t asked = mach_absolute_time();
+     const bool replied = hostRequest(s, w, message, request);
++    s->spent.surface += mach_absolute_time() - asked;
+     if (!replied || s->replyError || !s->replyHasSurface) {
+         if (replied && !s->replyError && s->replyHasUuid) forgetSurfaces(s, &s->replyUuid, 1);
+         failed(80, s->replyError);
+@@ -894,9 +926,19 @@ bool takeSurface(Session *s, unsigned index) {
+         forgetSurfaces(s, &uuid, 1);
+         return false;
+     }
++    if (view.plane[0].offset) {
++        m.head = IOMemoryDescriptor::withAddressRange(view.base, 4096, kIODirectionInOut, s->client->task);
++        if (m.head && m.head->prepare() != kIOReturnSuccess) OSSafeReleaseNULL(m.head);
++    }
++    IOMemoryDescriptor *first = view.plane[0].offset ? m.head : memory;
++    m.firstPage = first ? first->getPhysicalSegment(0, nullptr, kIOMemoryMapperNone) & ~4095ULL : 0;
++    static uint32_t named;
++    if (named++ < 2) IOLog("vt %u surface named %u, plane 0 at %#llx\n", s->v4l2, m.firstPage != 0, view.plane[0].offset);
+     // The device writes the pages by DMA, past the guest's caches: whatever lines of them the guest holds dirty (the pool's own
+     // clearing, an earlier frame's reader) go to memory now, before the device's frame would be overwritten by their eviction.
++    const uint64_t flushed = mach_absolute_time();
+     memory->performOperation(kIOMemoryIncoherentIOFlush, 0, m.length);
++    s->spent.flush += mach_absolute_time() - flushed;
+     m.bytes = reinterpret_cast<uint8_t *>(uintptr_t(view.base + view.plane[0].offset));   // echoed by the device, never read here
+     memcpy(m.uuid, uuid, 16);
+     return true;
+@@ -906,6 +948,8 @@ bool takeSurface(Session *s, unsigned index) {
+ // physically contiguous allocation per frame being what a fragmented guest fails first.
+ void dropSurface(Mapped &m) {
+     if (m.memory) { m.memory->complete(); m.memory->release(); m.memory = nullptr; }
++    if (m.head) { m.head->complete(); m.head->release(); m.head = nullptr; }
++    m.firstPage = 0;
+     __atomic_store_n(&m.surfaceId, 0u, __ATOMIC_RELEASE);
+     m.bytes = nullptr;
+ }
+@@ -958,6 +1002,7 @@ bool setUpDirect(Session *s) {
+ 
+ // --- The worker: the device's events ---------------------------------------------------------------------------------------
+ bool setUpCapture(Session *s) {
++    s->first.format = mach_absolute_time();
+     V4l2Format f = {};
+     f.type = TypeCaptureMplane;
+     int r = ioctl(s, IocGFmt, &f, sizeof f, sizeof f);
+@@ -975,6 +1020,7 @@ bool setUpCapture(Session *s) {
+     // Only CaptureInFlight of them used: the rest never queued, never given memory.
+     s->captureCount = request[0] < CaptureInFlight ? request[0] : CaptureInFlight;
+     const bool direct = setUpDirect(s);
++    s->first.surfaces = mach_absolute_time();
+     for (unsigned i = 0; i < s->captureCount; ++i) {
+         if (!direct && !mapBuffer(s, TypeCaptureMplane, i, s->capture[i])) return false;
+         V4l2Buffer b = {};
+@@ -983,9 +1029,11 @@ bool setUpCapture(Session *s) {
+         if (r) { failed(52, r); return false; }
+         s->capture[i].queued = true;
+     }
++    s->first.queued = mach_absolute_time();
+     uint32_t type = TypeCaptureMplane;
+     r = ioctl(s, IocStreamon, &type, 4, 0);
+     if (r) { failed(53, r); return false; }
++    s->first.streaming = mach_absolute_time();
+     s->captureStreaming = true;
+     IOLog("vt: capture %ux%u stride %u, %u buffers%s\n", s->captureWidth, s->captureHeight, s->captureStride, s->captureCount,
+           s->captureP010 ? ", P010" : "");
+@@ -1041,10 +1089,21 @@ void copyFrame(Session *s, const Mapped &from, const SurfaceView &to) {
+     memory->release();
+ }
+ 
+-void handOverDropped(Session *s, int64_t frame, bool wait = true);
++void handOverDropped(Session *s, int64_t frame, const char *why, bool wait = true);
+ bool syncFrame(Session *s, int64_t frame);
+ bool sendDemt(Session *s, Writer &e, const uint8_t *message, uint64_t request, int64_t frame, bool sync, bool wait = true);
+ 
++void logFirst(Session *s) {
++    if (s->first.logged) return;
++    s->first.logged = true;
++    const Session::First f = s->first;
++    uint64_t ms;
++    nanoseconds_to_absolutetime(1000000, &ms);
++    const auto us = [&](uint64_t from, uint64_t to) { return from && to > from ? unsigned((to - from) * 1000 / ms) : 0; };
++    IOLog("vt %u first us: format %u, surfaces %u, map %u, stream on %u, decode %u\n", s->v4l2, us(f.given, f.format), us(f.format, f.surfaces),
++          us(f.surfaces, f.queued), us(f.queued, f.streaming), us(f.streaming, mach_absolute_time()));
++}
++
+ // Returns whether the slot's pool surface went with the frame (direct): the slot then needs another.
+ bool emitFrame(Session *s, unsigned index, int64_t frame, uint32_t bytesused) {
+     Mapped &buffer = s->capture[index];
+@@ -1054,7 +1113,7 @@ bool emitFrame(Session *s, unsigned index, int64_t frame, uint32_t bytesused) {
+     if (s->deliveryLimitFps && bytesused && pts >= 0) {
+         const int64_t intervalUs = 1000000 / s->deliveryLimitFps;
+         if (s->lastShownUs != INT64_MIN && pts >= s->lastShownUs && pts - s->lastShownUs < intervalUs) {
+-            handOverDropped(s, frame);
++            handOverDropped(s, frame, nullptr);   // by choice (vt-max-fps)
+             return false;
+         }
+         s->lastShownUs = pts;
+@@ -1062,7 +1121,13 @@ bool emitFrame(Session *s, unsigned index, int64_t frame, uint32_t bytesused) {
+     if (s->direct) {
+         // Decoded in place: the surface goes as it is, once no line the guest's caches hold of it (prefetched while the device
+         // wrote) can stand in for what the device put there.
++        const uint64_t flushed = mach_absolute_time();
+         if (buffer.memory) buffer.memory->performOperation(kIOMemoryIncoherentIOFlush, 0, buffer.length);
++        s->spent.flush += mach_absolute_time() - flushed;
++        // The device's write changes no IOSurface seed: told to the GPU driver before the guest hears of the frame, or a texture
++        // the guest keeps over this pool surface would show the picture it held before.
++        if (&native_adreno_note_outside_write_at) native_adreno_note_outside_write_at(buffer.firstPage);
++        else if (&native_adreno_note_outside_write) native_adreno_note_outside_write();
+         const bool sync = syncFrame(s, frame);
+         const uint64_t request = __atomic_fetch_add(&s->nextHostRequest, 1, __ATOMIC_RELAXED);
+         Writer e(message, sizeof message);
+@@ -1079,7 +1144,7 @@ bool emitFrame(Session *s, unsigned index, int64_t frame, uint32_t bytesused) {
+     // Dbuf: a pixel buffer for the frame -- not while the guest is not answering (DbufPauseMs after one went unanswered: each
+     // more would wait its two seconds behind the last in the guest's queue), the frame handed over dropped then.
+     if (mach_absolute_time() < s->dbufPauseUntil) {
+-        handOverDropped(s, frame);
++        handOverDropped(s, frame, "guest not answering");
+         return false;
+     }
+     const uint64_t request = __atomic_fetch_add(&s->nextHostRequest, 1, __ATOMIC_RELAXED);
+@@ -1095,7 +1160,7 @@ bool emitFrame(Session *s, unsigned index, int64_t frame, uint32_t bytesused) {
+             nanoseconds_to_absolutetime(uint64_t(DbufPauseMs) * 1000000, &pause);
+             s->dbufPauseUntil = mach_absolute_time() + pause;
+         }
+-        handOverDropped(s, frame);   // VideoToolbox waits for every frame given: one never handed over, it waited for forever
++        handOverDropped(s, frame, "no pixel buffer");   // VideoToolbox waits for every frame given: one never handed over, it waited for forever
+         return false;
+     }
+     uint8_t pixelBuffer[16];
+@@ -1125,6 +1190,19 @@ bool emitFrame(Session *s, unsigned index, int64_t frame, uint32_t bytesused) {
+     return false;
+ }
+ 
++// The end of a session that cannot go on (the lock held): the worker hands its frames back with the error and closes the device session.
++void die(Session *s, const char *why, int32_t value) {
++    if (s->dead || s->stopping) return;
++    s->dead = DeadError;
++    IOLog("vt %u dead: %s %d, %u frames back with %d\n", s->v4l2, why, value, s->outstandingCount, s->dead);
++    IOLockWakeup(s->lock, &s->events, false);
++}
++
++// Why a frame went back without a picture: the first 4 of a session.
++void logDrop(Session *s, int64_t frame, const char *why) {
++    if (s->dropLogged++ < 4) IOLog("vt %u drop frame %lld: %s\n", s->v4l2, frame, why);
++}
++
+ void forgetFrame(Session *s, int64_t frame) {
+     IOLockLock(s->lock);
+     for (unsigned i = 0; i < s->outstandingCount; ++i)
+@@ -1266,8 +1344,9 @@ bool sendDemt(Session *s, Writer &e, const uint8_t *message, uint64_t request, i
+ 
+ // A frame handed over as dropped, no pixels (a frame the session skipped: a temporal layer above the kept ones, a frame of a
+ // stretch the session fell behind on).
+-void handOverDropped(Session *s, int64_t frame, bool wait) {
++void handOverDropped(Session *s, int64_t frame, const char *why, bool wait) {
+     ++s->statDropped;
++    if (why) logDrop(s, frame, why);
+     const bool sync = syncFrame(s, frame);
+     uint8_t message[160];
+     const uint64_t request = __atomic_fetch_add(&s->nextHostRequest, 1, __ATOMIC_RELAXED);
+@@ -1282,20 +1361,22 @@ void handOverDropped(Session *s, int64_t frame, bool wait) {
+ // The frames that never came out (a codec that dropped them, a decoder too small for the stream, a device session let go): each
+ // handed over as dropped -- not failed: a failed frame kills the lock screen's player (11-04, an evicted session's). Not waited for, as emitFrame's Demt is not: each was a round trip to the player's process (40 ms for the lock screen's), and
+ // the guest's answers cannot come while its thread is in a send to this side (selector 3) waiting for the worker.
+-void dropOutstanding(Session *s) {
++// With `error` (a dead session) they are handed back failed instead.
++void dropOutstanding(Session *s, const char *why, int32_t error = 0) {
+     for (;;) {
+         IOLockLock(s->lock);
+         if (!s->outstandingCount) { IOLockUnlock(s->lock); return; }
+         const int64_t frame = s->outstanding[--s->outstandingCount];
+         IOLockUnlock(s->lock);
++        logDrop(s, frame, why);
+         const bool sync = syncFrame(s, frame);
+         uint8_t message[160];
+         const uint64_t request = __atomic_fetch_add(&s->nextHostRequest, 1, __ATOMIC_RELAXED);
+         Writer e(message, sizeof message);
+         e.header(cc("Demt"), FlagHostRequest, s->uuid, request);
+         e.s64(cc(",frm"), frame);
+-        e.s32(cc(",err"), 0);
+-        e.u32(cc(",inf"), (sync ? 0 : 1) | 2);   // kVTDecodeInfo_Asynchronous | kVTDecodeInfo_FrameDropped
++        e.s32(cc(",err"), error);
++        e.u32(cc(",inf"), (sync ? 0 : 1) | (error ? 0 : 2));   // kVTDecodeInfo_Asynchronous | kVTDecodeInfo_FrameDropped
+         if (sendDemt(s, e, message, request, frame, sync)) vt_host_frames_dropped = vt_host_frames_dropped + 1;
+         ++s->statDropped;
+     }
+@@ -1317,7 +1398,9 @@ unsigned discardInputs(Session *s, int64_t *frames, unsigned room) {
+ void requeueCapture(Session *s, unsigned index) {
+     V4l2Buffer b = {};
+     b.index = index; b.type = TypeCaptureMplane;
++    const uint64_t given = mach_absolute_time();
+     const int r = queueBuffer(s, b, s->capture[index]);
++    s->spent.give += mach_absolute_time() - given;
+     if (r) failed(54, r);
+     else s->capture[index].queued = true;
+ }
+@@ -1381,6 +1464,9 @@ bool feedInput(Session *s) {
+     const Session::Input input = s->inputs[s->inputTail++ % MaxInputs];
+     s->frameTimes[uint64_t(input.frame) % FrameTimes] = {input.frame, input.ptsUs};
+     s->output[index].queued = true;
++    s->progressAt = mach_absolute_time();   // a session fed again after a pause has not stalled
++    if (!s->spent.inDevice++) s->spent.busySince = s->progressAt;
++    if (!s->first.given) s->first.given = s->progressAt;
+     IOLockUnlock(s->lock);
+     Mapped &out = s->output[index];
+     const uint32_t size = input.size < out.length ? input.size : uint32_t(out.length);
+@@ -1393,9 +1479,13 @@ bool feedInput(Session *s) {
+     const int r = queueBuffer(s, b, out);
+     IOLockLock(s->lock);
+     if (r) {
++        // The frame never reached the device, and every later one refers to it: going on gives wrong pictures (T185B vt 6: 177 of 179).
+         failed(8, r);
+         out.queued = false;
++        if (s->spent.inDevice) --s->spent.inDevice;
+         if (s->pendingFrames) --s->pendingFrames;
++        if (r == 5) s->evict = true;   // EIO, the device session is gone: let go, started again as after its error event
++        else die(s, "input", r);
+     }
+     return true;
+ }
+@@ -1430,7 +1520,7 @@ void answerFinish(Session *s) {
+         // device's late ones from being handed over again).
+         discardInputs(s, nullptr, 0);
+         IOLockUnlock(s->lock);
+-        dropOutstanding(s);
++        dropOutstanding(s, "dfin deadline");
+         IOLockLock(s->lock);
+         s->pendingFrames = 0;
+     }
+@@ -1466,7 +1556,7 @@ void endDrain(Session *s) {
+         s->pendingFrames = s->inputHead - s->inputTail;
+     }
+     IOLockUnlock(s->lock);
+-    for (unsigned i = 0; i < goneCount; ++i) handOverDropped(s, gone[i]);
++    for (unsigned i = 0; i < goneCount; ++i) handOverDropped(s, gone[i], "not out after a drain");
+     if (draining) {
+         const int r = decoderCommand(s, DecCmdStart);
+         if (r) failed(56, r);
+@@ -1489,9 +1579,14 @@ void logEnd(Session *s, const char *why) {
+     nanoseconds_to_absolutetime(1000000, &ms);
+     IOLockLock(s->lock);
+     const unsigned outstanding = s->outstandingCount, pending = s->pendingFrames, waiting = s->inputHead - s->inputTail;
++    const Session::Spent spent = s->spent;
+     const uint64_t sinceIn = s->lastInputAt ? (now - s->lastInputAt) / ms : 0, sinceOut = s->lastOutAt ? (now - s->lastOutAt) / ms : 0;
+     IOLockUnlock(s->lock);
+     IOLog("vt %u %s: in %u out %u drop %u, %u left (%u pend, %u wait), in %llu out %llu ms ago\n", s->v4l2, why, s->statIn, s->statOut, s->statDropped, outstanding, pending, waiting, sinceIn, sinceOut);
++    if (!spent.pictures) return;
++    const auto us = [&](uint64_t t) { return unsigned(t * 1000 / ms / spent.pictures); };
++    IOLog("vt %u us a picture, %u: device busy %u, surface wait %u, flush %u, give %u\n", s->v4l2, spent.pictures, us(spent.busy), us(spent.surface),
++          us(spent.flush), us(spent.give));
+ }
+ 
+ // Whether an evicted session lets its device session go now (the lock held): not while a drain started for it brings its last
+@@ -1515,16 +1610,27 @@ bool evictNow(Session *s) {
+     return mach_absolute_time() >= s->evictDrainUntil;
+ }
+ 
++// Whether the device holds all it needs and gives nothing back while frames wait (the lock held).
++bool stalled(const Session *s) {
++    if (s->inputHead == s->inputTail || s->draining) return false;
++    for (const Mapped &m : s->output) if (!m.queued) return false;
++    for (unsigned i = 0; s->captureStreaming && i < s->captureCount; ++i) if (!s->capture[i].queued) return false;
++    uint64_t limit;
++    nanoseconds_to_absolutetime(uint64_t(StallMs) * 1000000, &limit);
++    return mach_absolute_time() - s->progressAt >= limit;
++}
++
+ void workerMain(void *argument, wait_result_t) {
+     Session *s = static_cast<Session *>(argument);
+     bool idle = false;
+     for (;;) {
+         IOLockLock(s->lock);
+         for (;;) {
+-            if (s->stopping || evictNow(s) || s->eventHead != s->eventTail) break;
++            if (s->stopping || s->dead || evictNow(s) || s->eventHead != s->eventTail) break;
+             if (feedInput(s)) continue;
++            if (stalled(s)) { die(s, "stalled", int32_t(s->pendingFrames)); break; }
+             answerFinish(s);
+-            if (s->stopping || evictNow(s) || s->eventHead != s->eventTail) break;
++            if (s->stopping || s->dead || evictNow(s) || s->eventHead != s->eventTail) break;
+             // The lock screen's player reads each clip to its end with a new session and lets the old one go only much later
+             // (its -dec): each held its device session, some 300 MB of the host's memory and one of the reference decoder's eight, until
+             // the host ran out (and the reference decoder refused the ninth). A session with every frame handed over after a dfin, or given
+@@ -1556,14 +1662,15 @@ void workerMain(void *argument, wait_result_t) {
+             if (s->evictDrainUntil && s->evictDrainUntil < deadline) deadline = s->evictDrainUntil;
+             IOLockSleepDeadline(s->lock, &s->events, deadline, THREAD_UNINT);
+         }
+-        if (idle || (s->evict && !s->stopping && evictNow(s))) {
++        if (idle || (s->dead && !s->stopping) || (s->evict && !s->stopping && evictNow(s))) {
+             // Let go: what still waits and what is inside the codec handed over (dropped), the device session closed. The next
+             // frame that is a sync sample starts a new one (queueFrame); those before it are dropped.
+             const bool evicted = !idle;
+             discardInputs(s, nullptr, 0);
+             if (s->outstandingCount) {
++                const int32_t error = s->dead;
+                 IOLockUnlock(s->lock);
+-                dropOutstanding(s);
++                dropOutstanding(s, error ? "session dead" : "let go", error);
+                 IOLockLock(s->lock);
+             }
+             s->pendingFrames = 0;
+@@ -1580,16 +1687,22 @@ void workerMain(void *argument, wait_result_t) {
+             s->finishWanted = s->draining = false;
+             IOLockUnlock(s->lock);
+             if (finish) replyStatus(s->client, h, 0);
+-            if (evicted) logEnd(s, "let go");
++            if (evicted) logEnd(s, s->dead ? "dead" : "let go");
+             closeDevice(s);
+             IOLockLock(s->lock);
+             break;
+         }
+         if (s->stopping) break;
+         const Event e = s->events[s->eventTail++ % 64];
++        s->progressAt = mach_absolute_time();
+         IOLockUnlock(s->lock);
+         if (e.kind == MediaEvtEvent && e.type == EventSourceChange) {
+-            if (!s->captureStreaming) setUpCapture(s);
++            // Without its CAPTURE queue the device decodes nothing, and says nothing more: not a session to give frames to.
++            if (!s->captureStreaming && !setUpCapture(s)) {
++                IOLockLock(s->lock);
++                if (!s->evict) die(s, "capture", vt_host_error_value);
++                IOLockUnlock(s->lock);
++            }
+         } else if (e.kind == MediaEvtDqbuf && e.type == TypeOutputMplane && e.index < OutputBuffers) {
+             IOLockLock(s->lock);
+             s->output[e.index].queued = false;
+@@ -1598,6 +1711,8 @@ void workerMain(void *argument, wait_result_t) {
+             s->capture[e.index].queued = false;
+             bool handedOver = false;
+             if (e.bytesused && !(e.flags & BufFlagError) && isOutstanding(s, e.sec)) {
++                s->errorRuns = 0;
++                logFirst(s);
+                 handedOver = emitFrame(s, e.index, e.sec, e.bytesused);
+                 forgetFrame(s, e.sec);
+                 IOLockLock(s->lock);
+@@ -1606,7 +1721,7 @@ void workerMain(void *argument, wait_result_t) {
+             } else if ((e.flags & BufFlagError) && isOutstanding(s, e.sec)) {
+                 // The device could not decode it (after a drain: the references it let go): dropped, now.
+                 forgetFrame(s, e.sec);
+-                handOverDropped(s, e.sec);
++                handOverDropped(s, e.sec, "device error flag");
+                 IOLockLock(s->lock);
+                 if (s->pendingFrames) --s->pendingFrames;
+                 IOLockUnlock(s->lock);
+@@ -1623,16 +1738,36 @@ void workerMain(void *argument, wait_result_t) {
+                     requeueCapture(s, i);
+                 }
+             }
++            bool any = false;
++            for (unsigned i = 0; i < s->captureCount; ++i) any = any || s->capture[i].queued;
++            if (!any) {   // no picture can come out, and only a picture makes the slots be filled again
++                IOLockLock(s->lock);
++                if (!s->evict) die(s, "no picture buffer", vt_host_error_value);
++                IOLockUnlock(s->lock);
++            }
+         } else if (e.kind == MediaEvtEvent && e.type == EventEos) {
+             endDrain(s);
+         } else if (e.kind == MediaEvtError) {
+             // The device session is gone (the firmware failed it): let it go as when evicted, a new one at the next sync.
+             failed(70, 0);
+             IOLockLock(s->lock);
+-            s->evict = true;
++            if (++s->errorRuns >= ErrorRuns) die(s, "device errors", int32_t(s->errorRuns));
++            else s->evict = true;
+             IOLockUnlock(s->lock);
+         }
+     }
++    // A dfin that came while the device session was closed (VTDecompressionSessionWaitForAsynchronousFrames sends one of its own right
++    // after VTDecompressionSessionFinishDelayedFrames'): every frame is handed over, and nobody else would answer it.
++    while (s->finishWanted && !s->stopping) {
++        Header h;
++        h.type = cc("dfin");
++        memcpy(h.uuid, s->uuid, 16);
++        h.request = s->finishRequest;
++        s->finishWanted = false;
++        IOLockUnlock(s->lock);
++        replyStatus(s->client, h, 0);
++        IOLockLock(s->lock);
++    }
+     s->workerRunning = false;
+     IOLockUnlock(s->lock);
+     IOLockWakeup(s->lock, &s->workerRunning, false);
+@@ -2668,14 +2803,17 @@ void closeDevice(Session *s) {
+         if (s->outputStreaming) ioctl(s, IocStreamoff, &type, 4, 0);
+         type = TypeCaptureMplane;
+         if (s->captureStreaming) ioctl(s, IocStreamoff, &type, 4, 0);
++        // The device session first: a STREAMON that failed half way left pictures with the firmware and captureStreaming false, and a surface
++        // goes back to the guest's pool only once the VPU cannot write it. Then out of the table, where makeRoom waits for its addresses.
++        iris_media_close(s->device, s->v4l2);
++        unregisterSession(s);
+         for (Mapped &m : s->output) unmapBuffer(s, m);
+         if (s->direct) giveSurfacesBack(s);
+         for (Mapped &m : s->capture) unmapBuffer(s, m);
+-        unregisterSession(s);
+-        iris_media_close(s->device, s->v4l2);
+     }
+     s->open = s->outputStreaming = s->captureStreaming = s->fast = s->direct = false;
+     s->captureCount = 0;
++    if (s->spent.inDevice) { s->spent.busy += mach_absolute_time() - s->spent.busySince; s->spent.inDevice = 0; }
+     // Drop cached IOSurface references when a decoder session idles out without dinv so lingering
+     // aerial sessions do not pin retired 4K pool surfaces; resume re-opens s->surfaces on demand.
+     if (!s->encoder && s->surfaces) {
+@@ -2704,6 +2842,8 @@ void teardown(Session *s) {
+     s->evictDrainUntil = 0;
+     s->idleDrained = false;
+     s->statIn = s->statOut = s->statDropped = 0;
++    s->spent = {};
++    s->first = {};
+     s->lastOutAt = 0;
+     s->shed = 0;
+     s->shedAfter = 0;
+@@ -2774,7 +2914,7 @@ bool vp9Offered() {
+ bool av1Offered() {
+     static int offered = -1;
+     if (offered < 0) {
+-        int value = 1;
++        int value = 0;   // Thor: not until H.264, HEVC and VP9 have run on the device; vt-av1=1 offers it
+         PE_parse_boot_argn("vt-av1", &value, sizeof value);
+         offered = value != 0;
+     }
+@@ -3008,8 +3148,9 @@ void resumeSession(Session *s) {
+ // Room for `self`'s device session (SoftDeviceSessions, HardDeviceSessions): the least recently fed other sessions told to let
+ // theirs go, and waited for -- briefly, and by looking in gTable only: the session may be another process's, gone at any time
+ // outside gTableLock. Its worker lets go at its next turn and waits on nothing of this thread's. `force`: the device refused
+-// `self`, the least recently fed other session goes whatever the counts. Whether any went.
+-bool makeRoom(Session *self, bool force = false) {
++// `self`, the least recently fed other session goes whatever the counts. `space`: no device addresses left, an idle one goes, never one
++// still fed. Whether any went.
++bool makeRoom(Session *self, bool force = false, bool space = false) {
+     bool any = false;
+     uint64_t idleTicks;
+     nanoseconds_to_absolutetime(uint64_t(EvictIdleMs) * 1000000, &idleTicks);
+@@ -3045,7 +3186,7 @@ bool makeRoom(Session *self, bool force = false) {
+         // Never one with more than EvictFrames still to hand over, but for a device refusal: the player shows a clip seconds
+         // after reading it in, and a clip on screen whose frames all came back without pixels killed it (11-04 on the reference device, v3:
+         // dropped or failed alike). Past hardCap, the least recently fed of those, idle or not (it starts again).
+-        Session *victim = force && !any ? oldest : open >= hardCap ? oldestDone : open >= softCap ? oldestIdle : nullptr;
++        Session *victim = force && !any ? oldest : space && !any ? oldestIdle : open >= hardCap ? oldestDone : open >= softCap ? oldestIdle : nullptr;
+         if (victim) {
+             IOLockLock(victim->lock);
+             victim->evict = true;
+@@ -3088,7 +3229,8 @@ int startSession(Session *s, const uint8_t *m, uint32_t n, bool fresh) {
+     trace("vt configuration: codec %08x NAL bytes %u length %u temporal layers %u delivery limit %u",
+           d.codec, s->parameterSetsSize, s->nalLength, s->temporalLayers, s->deliveryLimitFps);
+     teardown(s);
+-    s->lastInputAt = mach_absolute_time();
++    if (fresh) { s->dead = 0; s->errorRuns = s->resyncDrops = s->dropLogged = 0; }
++    s->lastInputAt = s->progressAt = mach_absolute_time();
+     s->width = d.width;
+     s->height = d.height;
+     s->parametersSent = false;
+@@ -3113,6 +3255,16 @@ int startSession(Session *s, const uint8_t *m, uint32_t n, bool fresh) {
+     if (r) failed(2, r);
+     subscription[0] = EventEos;
+     ioctl(s, IocSubscribeEvent, subscription, sizeof subscription, 0);
++    // Room for all of it now, or VideoToolbox decodes in software: a second 4K 10-bit session found the addresses gone at its capture
++    // STREAMON, after its dsta had been answered (T185B).
++    r = iris_media_reserve(s->device, s->v4l2, v4l2Codec, d.width, d.height, s->tenBit, CaptureInFlight);
++    if (r == 12 && makeRoom(s, false, true))
++        r = iris_media_reserve(s->device, s->v4l2, v4l2Codec, d.width, d.height, s->tenBit, CaptureInFlight);
++    if (r) {
++        failed(9, r);
++        IOLog("vt %u refused: %ux%u %u bit, no room (pid %d)\n", s->v4l2, d.width, d.height, s->tenBit ? 10 : 8, s->client->pid);
++        return refuse(-12904);
++    }
+     V4l2Format f = {};
+     f.type = TypeOutputMplane;
+     f.width = d.width;
+@@ -3152,7 +3304,8 @@ int startSession(Session *s, const uint8_t *m, uint32_t n, bool fresh) {
+     thread_deallocate(s->worker);
+     s->extendBottom = directLayout() ? ((s->height + 31) & ~31u) - s->height : 0;
+     pixelBufferAttributes(s);
+-    IOLog("vt: session %u %ux%u %c%c%c%c\n", s->v4l2, s->width, s->height, d.codec >> 24, d.codec >> 16, d.codec >> 8, d.codec);
++    IOLog("vt: session %u %ux%u %c%c%c%c pid %d\n", s->v4l2, s->width, s->height, d.codec >> 24, d.codec >> 16, d.codec >> 8, d.codec,
++          s->client->pid);
+     return 0;
+ }
+ 
+@@ -3285,7 +3438,9 @@ int queueFrame(Session *s, const uint8_t *m, uint32_t n) {
+     s->lastInputAt = mach_absolute_time();
+     s->finished = false;
+     s->idleDrained = false;
++    const int32_t dead = s->dead;
+     IOLockUnlock(s->lock);
++    if (dead) return dead;
+     int64_t frame = 0;
+     paramS64(m, n, cc(",frm"), frame);
+     Param sbf;
+@@ -3297,22 +3452,23 @@ int queueFrame(Session *s, const uint8_t *m, uint32_t n) {
+     // A session let go with every frame since its last sync sample kept starts again at any frame, from those.
+     if (s->resync) {
+         if (!sync && !(s->idleClosed && s->replayable && s->replayCount)) {
+-            handOverDropped(s, frame, false);
++            if (++s->resyncDrops > ResyncDrops) {
++                IOLockLock(s->lock);
++                die(s, "no sync sample", int32_t(s->resyncDrops));
++                IOLockUnlock(s->lock);
++                return DeadError;
++            }
++            handOverDropped(s, frame, "before a sync sample", false);
+             vt_host_frames_in = vt_host_frames_in + 1;
+             return 0;
+         }
+         if (s->idleClosed) {
+-            if (s->lastInputAt >= s->resumeAfter) resumeSession(s);
+-            if (!s->outputStreaming) {   // the device would not: a sync sample a second later tries again
+-                s->idleClosed = s->resync = true;
+-                if (s->lastInputAt >= s->resumeAfter) {
+-                    uint64_t second;
+-                    nanoseconds_to_absolutetime(1000000000ULL, &second);
+-                    s->resumeAfter = s->lastInputAt + second;
+-                }
+-                handOverDropped(s, frame, false);
+-                vt_host_frames_in = vt_host_frames_in + 1;
+-                return 0;
++            resumeSession(s);
++            if (!s->outputStreaming) {   // the device would not: said so, not a clip of dropped frames
++                IOLockLock(s->lock);
++                die(s, "start again", vt_host_error_value);
++                IOLockUnlock(s->lock);
++                return DeadError;
+             }
+             if (!sync) {
+                 IOLockLock(s->lock);
+@@ -3323,6 +3479,7 @@ int queueFrame(Session *s, const uint8_t *m, uint32_t n) {
+                   sync ? 0 : s->replayCount);
+         }
+         s->resync = false;
++        s->resyncDrops = 0;
+     }
+     if (!s->outputStreaming) return -12902;
+     const uint32_t capacity = sdat.size + (s->nalLength < 4 ? sdat.size : 0) + (s->parametersSent ? 0 : s->parameterSetsSize) + 64;
+@@ -3384,7 +3541,7 @@ int queueFrame(Session *s, const uint8_t *m, uint32_t n) {
+         // VideoToolbox takes frames back in any order (decode order is not output order).
+         IOLockUnlock(s->lock);
+         IOFree(bytes, capacity);
+-        handOverDropped(s, frame, false);
++        handOverDropped(s, frame, nullptr, false);   // by choice, most of a layered stream
+         vt_host_frames_skipped = vt_host_frames_skipped + 1;
+         vt_host_frames_in = vt_host_frames_in + 1;
+         return 0;
+@@ -3401,6 +3558,12 @@ int queueFrame(Session *s, const uint8_t *m, uint32_t n) {
+         IOLog("vt %u behind (%u): keeps layers 0-%u\n", s->v4l2, waiting, kept);
+         IOLockLock(s->lock);
+     }
++    if (s->dead) {   // since the look above
++        const int32_t error = s->dead;
++        IOLockUnlock(s->lock);
++        IOFree(bytes, capacity);
++        return error;
++    }
+     if (s->inputHead - s->inputTail >= MaxInputs) {
+         IOLockUnlock(s->lock);
+         IOFree(bytes, capacity);
+@@ -3710,19 +3873,23 @@ int vt_host_message(void *host, const uint8_t *m, uint32_t n, const uint32_t *su
+         sendToGuest(c, w, buffer);
+         break;
+     }
+-    case cc("dfin"):
+-        if (s && s->workerRunning) {
+-            IOLockLock(s->lock);
+-            s->finishWanted = true;
+-            s->finishRequest = h.request;
+-            clock_interval_to_deadline(FinishMs, kMillisecondScale, &s->finishDeadline);
+-            s->pendingAtDeadline = s->pendingFrames;
++    case cc("dfin"): {
++        bool taken = false;
++        if (s) {
++            IOLockLock(s->lock);   // workerRunning with it: a worker on its way out answers what was taken before (workerMain's end)
++            taken = s->workerRunning;
++            if (taken) {
++                s->finishWanted = true;
++                s->finishRequest = h.request;
++                clock_interval_to_deadline(FinishMs, kMillisecondScale, &s->finishDeadline);
++                s->pendingAtDeadline = s->pendingFrames;
++            }
+             IOLockUnlock(s->lock);
+-            IOLockWakeup(s->lock, &s->events, false);
+-        } else {
+-            replyStatus(c, h, 0);
+         }
++        if (taken) IOLockWakeup(s->lock, &s->events, false);
++        else replyStatus(c, h, 0);
+         break;
++    }
+     case cc("dinv"):
+         if (s) logEnd(s, "dinv");
+         if (s) teardown(s);
+diff --git a/src/IrisHfi.c b/src/IrisHfi.c
+index 4751d99..9fbcb50 100644
+--- a/src/IrisHfi.c
++++ b/src/IrisHfi.c
+@@ -179,7 +179,9 @@ const struct qcom_iris_hfi_packet *qcom_iris_hfi_next(const void *message, const
+     const uint8_t *start = (const uint8_t *)message + sizeof *h, *end = (const uint8_t *)message + h->size;
+     const uint8_t *at = previous ? (const uint8_t *)previous + previous->size : start;
+     if (!h->num_packets || at + sizeof(struct qcom_iris_hfi_packet) > end) return NULL;
+-    return (const struct qcom_iris_hfi_packet *)at;
++    /* qcom_iris_hfi_valid checks num_packets packets; bytes behind them with a size of 0 would hold the walk in place for ever. */
++    const struct qcom_iris_hfi_packet *p = (const struct qcom_iris_hfi_packet *)at;
++    return p->size < sizeof *p || p->size > (uint32_t)(end - at) ? NULL : p;
+ }
+ 
+ bool qcom_iris_hfi_payload_valid(const struct qcom_iris_hfi_packet *p)
+diff --git a/tests/media_host.cpp b/tests/media_host.cpp
+index 516b1ac..f6d9c6f 100644
+--- a/tests/media_host.cpp
++++ b/tests/media_host.cpp
+@@ -29,6 +29,7 @@ static unsigned maps, unmaps;
+ bool QcomIrisDeviceReady(void) { return true; }
+ IOLock *QcomIrisDeviceLock(void) { return &deviceLock; }
+ struct qcom_iris_core *QcomIrisDeviceCore(void) { return &core; }
++uint64_t QcomIrisDeviceSpace(void) { return 0x30000000; }
+ int QcomIrisDeviceMap(IOMemoryDescriptor *memory, uint64_t offset, uint64_t length, QcomIrisBuffer *b) {
+     b->memory = memory; b->offset = offset; b->bytes = length; b->iova = 0x10000000u + 0x1000000u * ++maps;
+     return 0;
+@@ -85,6 +86,7 @@ int qcom_iris_session_stop(struct qcom_iris_session *s, bool input) {
+     else { ++asked.stopOut; s->state = s->state == QcomIrisStreaming ? QcomIrisInputStreaming : QcomIrisInit; }
+     return 0;
+ }
++uint32_t qcom_iris_buffer_count(const struct qcom_iris_buffer_query *, enum qcom_iris_buffer) { return 1; }
+ uint32_t qcom_iris_buffer_size(const struct qcom_iris_buffer_query *q, enum qcom_iris_buffer type) {
+     return type == QcomIrisBufInput ? 1000000 : q->dst_width * q->dst_height * 3 / 2;
+ }
+diff --git a/tests/vt-stub/IOKit/IOMemoryDescriptor.h b/tests/vt-stub/IOKit/IOMemoryDescriptor.h
+index 6ab09ed..97b7c93 100644
+--- a/tests/vt-stub/IOKit/IOMemoryDescriptor.h
++++ b/tests/vt-stub/IOKit/IOMemoryDescriptor.h
+@@ -12,6 +12,9 @@ public:
+     void release() { if (--refs == 0) delete this; }
+ };
+ 
++#ifndef kIOMemoryMapperNone
++#define kIOMemoryMapperNone 0x800
++#endif
+ class IOMemoryDescriptor {
+ public:
+     uint8_t *backing = nullptr;
+@@ -22,8 +25,10 @@ public:
+     uint64_t flushed = 0;
+     virtual ~IOMemoryDescriptor() { if (ownsBacking && backing) free(backing); }
+     uint64_t getLength() const { return length; }
+-    IOReturn prepare() { return kIOReturnSuccess; }
+-    IOReturn complete() { return kIOReturnSuccess; }
++    static inline int wired = 0;   /* prepared and not completed */
++    IOReturn prepare() { __atomic_add_fetch(&wired, 1, __ATOMIC_RELAXED); return kIOReturnSuccess; }
++    IOReturn complete() { __atomic_sub_fetch(&wired, 1, __ATOMIC_RELAXED); return kIOReturnSuccess; }
++    uint64_t getPhysicalSegment(uint64_t offset, void *, IOOptionBits) { return uint64_t(uintptr_t(backing)) + offset; }
+     void retain() { ++refs; }
+     void release() { if (--refs == 0) delete this; }
+     int performOperation(int, uint64_t, uint64_t bytes) { ++flushes; flushed += bytes; return 0; }
+diff --git a/tests/vthost_host.cpp b/tests/vthost_host.cpp
+index 0ba87b9..6e7dc83 100644
+--- a/tests/vthost_host.cpp
++++ b/tests/vthost_host.cpp
+@@ -20,6 +20,7 @@
+ #include <kern/thread.h>
+ #include <pexpert/pexpert.h>
+ 
++#include <functional>
+ #include <atomic>
+ #include <map>
+ #include <mutex>
+@@ -30,6 +31,7 @@
+ #include <string.h>
+ 
+ #include "QcomIrisDevice.h"
++#include "QcomIrisIova.h"
+ #include "IrisMedia.h"
+ #include "VtWire.h"
+ extern "C" {
+@@ -59,11 +61,22 @@ extern "C" int proc_selfpid(void) { return 4242; }
+ extern "C" ipc_space_t get_task_ipcspace(task_t) { return reinterpret_cast<ipc_space_t>(0x3); }
+ extern "C" kern_return_t mach_port_deallocate(ipc_space_t, mach_port_name_t) { return 0; }
+ 
++static int gDirect = getenv("VT_DIRECT") ? atoi(getenv("VT_DIRECT")) : 0;   /* vt-direct */
++/* The GPU driver told of a picture written by DMA: once before each picture handed over in place, never for a copied one. */
++static std::atomic<uint32_t> gShownSurface{0};   /* of the last picture handed over */
++static std::atomic<uint32_t> gNotes{0}, gNotesSeen{0}, gPictures{0}, gInPlace{0}, gUntold{0}, gNeedless{0};
++extern "C" void native_adreno_note_outside_write(void) { gNotes.fetch_add(1); }
++static std::atomic<uint64_t> gNotedPage{0};   /* the page the last note named: the base of the surface shown */
++extern "C" void native_adreno_note_outside_write_at(uint64_t page) { gNotedPage = page; gNotes.fetch_add(1); }
+ bool PE_parse_boot_argn(const char *arg, void *ptr, int max_len) {
++    if (!strcmp(arg, "vt-av1") && max_len >= 4) {
++        int v = 1;
++        memcpy(ptr, &v, 4);
++        return true;
++    }
+     if (!strcmp(arg, "vt-direct") && max_len >= 4) {
+         /* Copy mode exercises cache flushes + NV12/P010 pixel copies explicitly. */
+-        int v = 0;
+-        memcpy(ptr, &v, 4);
++        memcpy(ptr, &gDirect, 4);
+         return true;
+     }
+     return false;
+@@ -259,7 +272,28 @@ struct FwSession {
+ static IOLock gDeviceLock;
+ static struct qcom_iris_core gCore;
+ static std::map<uint32_t, MappedBuf> gIovaMap;
+-static uint32_t gNextIova = 0x20000000u;
++/* The library's allocator over a range a test can set, and refusals on demand. */
++static struct qcom_iris_iova gIova;
++static uint32_t gIovaBase = 0x20000000u, gIovaEnd = 0xe0000000u;
++static int gRefuseInternal = -1, gRefuseMap = -1;   /* the n-th allocation or mapping from now fails with ENOMEM */
++static uint32_t gMinOut = 4;
++static unsigned gInternalLive = 0;
++static uint32_t gPeak = 0;
++static bool gFwSilent = false;      /* takes buffers, gives none back */
++static unsigned gBackWhileMapped = 0;   /* Dfub sent while the VPU still had a picture mapped */
++static void setSpace(uint32_t base, uint32_t end) {
++    CHECK(!gIova.allocated);
++    gIovaBase = base; gIovaEnd = end;
++    qcom_iris_iova_init(&gIova, base, end);
++}
++static uint32_t takeSpace(uint32_t bytes, int *refuse) {
++    if (!gIova.count && !gIova.allocated) qcom_iris_iova_init(&gIova, gIovaBase, gIovaEnd);
++    if (*refuse >= 0 && (*refuse)-- == 0) return 0;
++    const uint32_t at = qcom_iris_iova_alloc(&gIova, bytes, 4096);
++    if (gIova.allocated > gPeak) gPeak = uint32_t(gIova.allocated);
++    return at;
++}
++uint64_t QcomIrisDeviceSpace(void) { return gIovaEnd - gIovaBase; }
+ static std::map<uint32_t, FwSession> gFwSessions;
+ 
+ /* Configure test expectations for the next opened session */
+@@ -333,6 +367,7 @@ static void appendStart(std::vector<uint8_t> &v, const uint8_t *nal, size_t n) {
+ }
+ 
+ static void fwProcessPending(struct qcom_iris_session *s, FwSession &fw) {
++    if (gFwSilent && fw.sentSettingsChange) return;
+     if (!fw.encoder) {
+         if (!fw.sentSettingsChange && !fw.pendingInputs.empty()) {
+             fw.sentSettingsChange = true;
+@@ -342,7 +377,7 @@ static void fwProcessPending(struct qcom_iris_session *s, FwSession &fw) {
+             const uint32_t res = (fw.width << 16) | fw.height;
+             const uint32_t crop[2] = {0, 0};
+             const uint32_t frames = HFI_BITMASK_FRAME_MBS_ONLY_FLAG;
+-            const uint32_t minOut = 4;
++            const uint32_t minOut = gMinOut;
+             const uint32_t fg = 1, sb = 1;
+             qcom_iris_hfi_add(&w, HFI_PROP_BITSTREAM_RESOLUTION, 0, HFI_PAYLOAD_U32, HFI_PORT_BITSTREAM, 0, &res, 4);
+             qcom_iris_hfi_add(&w, HFI_PROP_CROP_OFFSETS, 0, HFI_PAYLOAD_64_PACKED, HFI_PORT_BITSTREAM, 0, crop, 8);
+@@ -436,24 +471,32 @@ int QcomIrisDeviceMap(IOMemoryDescriptor *memory, uint64_t offset, uint64_t leng
+     b->memory = memory;
+     b->offset = offset;
+     b->bytes = length;
+-    b->iova = gNextIova;
+-    gNextIova += uint32_t(((length + 0x10000u) & ~0xfffu));
++    b->iova = takeSpace(uint32_t(length), &gRefuseMap);
++    if (!b->iova) { memset(b, 0, sizeof *b); return -12; }
+     gIovaMap[b->iova] = {b->iova, memory->backing + offset, uint32_t(length), memory};
+     return 0;
+ }
+ void QcomIrisDeviceRelease(QcomIrisBuffer *b) {
++    if (b->iova) CHECK(qcom_iris_iova_free(&gIova, b->iova, b->bytes));
+     gIovaMap.erase(b->iova);
+     memset(b, 0, sizeof *b);
+ }
+ int QcomIrisDeviceAllocateInternal(uint32_t bytes, uint64_t *device_addr, void **handle) {
+-    uint32_t *h = static_cast<uint32_t *>(malloc(sizeof(uint32_t)));
+-    *h = gNextIova;
+-    *device_addr = gNextIova;
+-    gNextIova += (bytes + 0x10000u) & ~0xfffu;
++    const uint32_t at = takeSpace(bytes, &gRefuseInternal);
++    if (!at) return -12;
++    uint32_t *h = static_cast<uint32_t *>(malloc(2 * sizeof(uint32_t)));
++    h[0] = at; h[1] = bytes;
++    *device_addr = at;
+     *handle = h;
++    ++gInternalLive;
+     return 0;
+ }
+-void QcomIrisDeviceReleaseInternal(void *handle) { free(handle); }
++void QcomIrisDeviceReleaseInternal(void *handle) {
++    uint32_t *h = static_cast<uint32_t *>(handle);
++    CHECK(qcom_iris_iova_free(&gIova, h[0], h[1]));
++    --gInternalLive;
++    free(h);
++}
+ static std::mutex gFwCmdMu;
+ static std::condition_variable gFwCmdCv;
+ static std::vector<std::vector<uint8_t>> gFwCmdQueue;
+@@ -697,6 +740,9 @@ struct GuestMsg {
+ };
+ 
+ struct GuestHarness {
++    bool watchMapped = false;
++    std::map<int64_t, int32_t> shown;     /* frame: the error of its Demt */
++    std::map<int64_t, int32_t> flagsOf;   /* frame: its ,inf */
+     void *host = nullptr;
+     std::mutex mu;
+     std::condition_variable cv;
+@@ -738,6 +784,18 @@ struct GuestHarness {
+ 
+         {
+             std::lock_guard<std::mutex> lk(self->mu);
++            if (h.type == cc("Dfub")) {
++                std::lock_guard<std::mutex> surf(gSurfMu);
++                IOLockLock(&gDeviceLock);
++                Param back;   /* the pixel buffers given back, by the uuid their Dbuf answer had: the surface's id */
++                if (self->watchMapped && param(bytes, size, cc(",uu+"), back))
++                    for (uint32_t at = 0; at + 16 <= back.size; at += 16) {
++                        const auto sf = gSurfaces.find(be32(back.value + at));
++                        for (const auto &kv : gIovaMap)
++                            if (sf != gSurfaces.end() && kv.second.cpu == sf->second.mem + sf->second.plane0Off) ++gBackWhileMapped;
++                    }
++                IOLockUnlock(&gDeviceLock);
++            }
+             if (h.type == cc("Epba")) {
+                 self->epbaCount++;
+                 self->lastEpbaRaw.assign(bytes, bytes + size);
+@@ -761,8 +819,30 @@ struct GuestHarness {
+                 int32_t inf = 0;
+                 paramS32(bytes, size, cc(",err"), err);
+                 paramS32(bytes, size, cc(",inf"), inf);
++                int64_t fid = -1;
++                paramS64(bytes, size, cc(",frm"), fid);
++                self->shown[fid] = err; self->flagsOf[fid] = inf;
+                 if (inf & 2) self->demtDropCount++;
+-                else self->demtCount++;
++                else {
++                    self->demtCount++;
++                    Param shownUuid;
++                    if (!err && param(bytes, size, cc(",uui"), shownUuid) && shownUuid.size >= 4) gShownSurface = be32(shownUuid.value);
++                    if (!err) { gPictures++; 
++                        uint64_t basePage = 1;
++                        bool inPlace = false;   /* the device itself has this surface mapped */
++                        IOLockLock(&gDeviceLock);
++                        {
++                            std::lock_guard<std::mutex> surfaces(gSurfMu);
++                            const auto sf = gSurfaces.find(gShownSurface.load());
++                            if (sf != gSurfaces.end()) basePage = uint64_t(uintptr_t(sf->second.mem)) & ~4095ULL;
++                            for (const auto &kv : gIovaMap)
++                                if (sf != gSurfaces.end() && kv.second.cpu == sf->second.mem + sf->second.plane0Off) inPlace = true;
++                        }
++                        IOLockUnlock(&gDeviceLock);
++                        const uint32_t notes = gNotes.load() - gNotesSeen.load();
++                        if (inPlace) { gInPlace++; if (notes != 1 || gNotedPage.load() != basePage) gUntold++; } else if (notes) gNeedless++;
++                        gNotesSeen = gNotes.load(); }
++                }
+                 if (h.flags & FlagHostRequest) {
+                     replyBuf.resize(96);
+                     Writer w(replyBuf.data(), uint32_t(replyBuf.size()));
+@@ -1182,7 +1262,8 @@ static void testVtDecode(GuestHarness &g, uint32_t codec, uint16_t w, uint16_t h
+     /* Verify decoded pixel data landed in the last pool surface */
+     {
+         std::lock_guard<std::mutex> lk(gSurfMu);
+-        const FakeSurface &last = gSurfaces.rbegin()->second;
++        CHECK(gSurfaces.count(gShownSurface.load()) == 1);
++        const FakeSurface &last = gSurfaces[gShownSurface.load()];
+         if (tenBit) {
+             uint16_t px = 0; memcpy(&px, last.mem + last.plane0Off, 2);
+             CHECK(px == 0x5A00u);
+@@ -1741,5 +1822,10 @@ int main(void) {
+     stopFwThread();
+     CHECK(vt_host_errors == 0);
+     printf("vthost_host: ALL 4 DECODE + 2 ENCODE CODECS END-TO-END ASAN+UBSAN PASS (errors=%u)\n", vt_host_errors);
++    printf("vt-direct=%d: %u pictures, %u decoded in place, %u notes, %u in place without one note, %u copied with a note\n", gDirect,
++           gPictures.load(), gInPlace.load(), gNotes.load(), gUntold.load(), gNeedless.load());
++    printf("descriptors still wired: %d\n", IOMemoryDescriptor::wired);
++    CHECK(gPictures.load() > 0 && gUntold.load() == 0 && gNeedless.load() == 0 && gNotes.load() == gInPlace.load());
++    CHECK(gDirect == 1 ? gInPlace.load() > 0 : gInPlace.load() == 0);
+     return 0;
+ }
+diff --git a/tests/vtspace_host.cpp b/tests/vtspace_host.cpp
+new file mode 100644
+index 0000000..0d57558
+--- /dev/null
++++ b/tests/vtspace_host.cpp
+@@ -0,0 +1,279 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* VtHost when device addresses run out: the harness of vthost_host.cpp with the AYN Thor's range, 0x50000000..0x80000000 less the queues'
++ * 4 MiB. T185B: two 3840x2160 10-bit sessions, the second one's capture STREAMON ENOMEM, then 4096 frames swallowed. */
++#include <thread>
++#define main vthost_main
++#include "vthost_host.cpp"
++#undef main
++
++extern "C" char vt_host_trace[8][112];   /* QCOM_IRIS_HEAP_TABLES */
++static uint8_t gSerial = 0x40;
++static bool surfaceMapped() {
++    std::lock_guard<std::mutex> surf(gSurfMu);
++    IOLockLock(&gDeviceLock);
++    bool any = false;
++    for (const auto &kv : gIovaMap) for (const auto &sf : gSurfaces) any = any || kv.second.cpu == sf.second.mem + sf.second.plane0Off;
++    IOLockUnlock(&gDeviceLock);
++    return any;
++}
++struct Guest {
++    GuestHarness &g;
++    uint8_t uuid[16] = {};
++    bool hevc;
++    int64_t next;
++    std::vector<uint8_t> key, inter;
++    Guest(GuestHarness &h, bool big) : g(h), hevc(big) {
++        uuid[0] = ++gSerial;
++        next = int64_t(gSerial) * 100000;
++        auto one = [](const uint8_t *nal, size_t n) { std::vector<uint8_t> v(4 + n); put32(v.data(), uint32_t(n)); memcpy(v.data() + 4, nal, n); return v; };
++        key = big ? one(kHevcIdr, sizeof kHevcIdr) : one(kH264Idr, sizeof kH264Idr);
++        inter = big ? one(kHevcTrail, sizeof kHevcTrail) : one(kH264NonIdr, sizeof kH264NonIdr);
++    }
++    int32_t errorOf(const GuestMsg &m) { int32_t e = -1; CHECK(paramS32(m.raw.data(), uint32_t(m.raw.size()), cc(",err"), e)); return e; }
++    /* The pool answers Dbuf by the harness' one format: set before each session's first picture. */
++    void pool() { g.poolFormat = hevc ? cc("x420") : 875704438; g.poolWidth = hevc ? 3840 : 480; g.poolHeight = hevc ? 2160 : 270;
++                  gNextDecBitDepth = hevc ? (10u << 16) | 10u : (8u << 16) | 8u; gMinOut = hevc ? 8 : 5; }
++    int32_t start() {
++        pool();
++        uint8_t buf[128];
++        uint64_t req = g.nextReq++;
++        Writer wr(buf, sizeof buf);
++        wr.header(cc("+dec"), FlagRequest, uuid, req);
++        wr.s32(cc(",cod"), int32_t(hevc ? cc("hvc1") : cc("avc1")));
++        CHECK(vt_host_message(g.host, buf, wr.size(), nullptr, 0) == 0);
++        g.waitReply(cc("+dec"), req);
++        std::vector<uint8_t> c;
++        if (hevc) {
++            c.assign(23, 0);
++            c[0] = 1; c[1] = 2; c[12] = 153; c[16] = 0xfd; c[17] = c[18] = 0xfa; c[21] = 0x0f; c[22] = 3;
++            auto add = [&](uint8_t type, const uint8_t *nal, size_t n) {
++                for (uint8_t b : {uint8_t(0x80 | type), uint8_t(0), uint8_t(1), uint8_t(n >> 8), uint8_t(n)}) c.push_back(b);
++                c.insert(c.end(), nal, nal + n);
++            };
++            add(32, kHevcVps, sizeof kHevcVps); add(33, kHevcSpsEpb, sizeof kHevcSpsEpb); add(34, kHevcPps, sizeof kHevcPps);
++        } else {
++            c = {1, 0x64, 0x00, 0x28, 0xff, 0xe1, 0, uint8_t(sizeof kH264Sps)};
++            c.insert(c.end(), kH264Sps, kH264Sps + sizeof kH264Sps);
++            for (uint8_t b : {uint8_t(1), uint8_t(0), uint8_t(sizeof kH264Pps)}) c.push_back(b);
++            c.insert(c.end(), kH264Pps, kH264Pps + sizeof kH264Pps);
++        }
++        auto fds = hevc ? makeImageDesc(cc("hvc1"), 3840, 2160, cc("hvcC"), c.data(), uint32_t(c.size()))
++                        : makeImageDesc(cc("avc1"), 480, 270, cc("avcC"), c.data(), uint32_t(c.size()));
++        std::vector<uint8_t> msg(48, 0);
++        req = g.nextReq++;
++        put32(msg.data(), 48); put32(msg.data() + 4, cc("vtpv")); put32(msg.data() + 8, cc("dsta")); put32(msg.data() + 12, FlagRequest);
++        memcpy(msg.data() + 16, uuid, 16); put64(msg.data() + 32, req);
++        appendRawPara(msg, cc(",fds"), cc("=fds"), fds.data(), uint32_t(fds.size()));
++        CHECK(vt_host_message(g.host, msg.data(), uint32_t(msg.size()), nullptr, 0) == 0);
++        return errorOf(g.waitReply(cc("dsta"), req));
++    }
++    uint64_t send(bool sync, int64_t *id) {
++        auto sbuf = makeSampleBuf((sync ? key : inter).data(), uint32_t((sync ? key : inter).size()));
++        std::vector<uint8_t> msg(48, 0);
++        const uint64_t req = g.nextReq++;
++        put32(msg.data(), 48); put32(msg.data() + 4, cc("vtpv")); put32(msg.data() + 8, cc("dfrm")); put32(msg.data() + 12, FlagRequest);
++        memcpy(msg.data() + 16, uuid, 16); put64(msg.data() + 32, req);
++        uint8_t fb[8], fl[4];
++        *id = next++;
++        put64(fb, uint64_t(*id)); put32(fl, 0);   /* synchronous, as the 4K client of T185B */
++        appendRawPara(msg, cc(",frm"), cc("=s64"), fb, 8);
++        appendRawPara(msg, cc(",dfl"), cc("=s32"), fl, 4);
++        appendRawPara(msg, cc(",sbf"), cc("=sbf"), sbuf.data(), uint32_t(sbuf.size()));
++        CHECK(vt_host_message(g.host, msg.data(), uint32_t(msg.size()), nullptr, 0) == 0);
++        return req;
++    }
++    enum Result { Picture, Dropped, Failed };
++    Result frame(bool sync, unsigned seconds = 5) {
++        int64_t id;
++        const uint64_t req = send(sync, &id);
++        std::unique_lock<std::mutex> lk(g.mu);
++        int32_t reply = 0;
++        const bool ok = g.cv.wait_for(lk, std::chrono::seconds(seconds), [&] {
++            for (const auto &m : g.received)
++                if (m.h.type == cc("dfrm") && (m.h.flags & FlagReply) && m.h.request == req) { reply = errorOf(m); return true; }
++            return false;
++        });
++        CHECK(ok);   /* never a frame without an answer */
++        if (reply) return Failed;
++        CHECK(g.shown.count(id));
++        return g.shown[id] ? Failed : (g.flagsOf[id] & 2) ? Dropped : Picture;
++    }
++    void play(unsigned n) { pool(); for (unsigned i = 0; i < n; ++i) CHECK(frame(i == 0) == Picture); }
++    void end() {
++        const uint64_t r = g.sendSimple(cc("dinv"), uuid);
++        g.waitReply(cc("dinv"), r);
++        g.sendSimple(cc("-dec"), uuid);
++    }
++};
++static bool gDirectSeen;   /* a guest surface itself was mapped for the VPU */
++static void clean(GuestHarness &g) {
++    IOLockLock(&gDeviceLock);
++    CHECK(gIovaMap.empty() && !gInternalLive && !gIova.allocated && gIova.count == 1);
++    IOLockUnlock(&gDeviceLock);
++    CHECK(!gBackWhileMapped);
++    destroyAllSurfaces();
++    g.resetStats(); g.shown.clear(); g.flagsOf.clear();
++    gPeak = 0; gRefuseInternal = gRefuseMap = -1; gFwSilent = false;
++}
++/* A dead session: the frame fails, all later ones at once, and its addresses are back before the guest closes it. */
++static void dead(Guest &s, uint64_t left) {
++    for (unsigned i = 0; i < 20; ++i) CHECK(s.frame(i % 5 == 0) == Guest::Failed);
++    for (unsigned i = 0; i < 500; ++i) { IOLockLock(&gDeviceLock); const bool back = gIova.allocated == left; IOLockUnlock(&gDeviceLock); if (back) return; IOSleep(2); }
++    CHECK(!"addresses not given back");
++}
++static uint64_t used() { IOLockLock(&gDeviceLock); const uint64_t n = gIova.allocated; IOLockUnlock(&gDeviceLock); return n; }
++
++struct Test { const char *name; void (*run)(GuestHarness &); };
++static const Test tests[] = {
++    {"one 4K 10-bit session", [](GuestHarness &g) { Guest a(g, true); CHECK(a.start() == 0); a.play(8); gDirectSeen = surfaceMapped(); CHECK(gPeak <= 0x2fc00000u && gPeak > 0x18000000u); a.end(); }},
++    {"second 4K refused at its start, the first goes on, then room", [](GuestHarness &g) {
++        Guest a(g, true), b(g, true), c(g, true);
++        CHECK(a.start() == 0); a.play(3);
++        CHECK(b.start() == -12904);
++        for (int i = 0; i < 3; ++i) CHECK(a.frame(false) == Guest::Picture);
++        b.end(); a.end();
++        CHECK(c.start() == 0); c.play(3); c.end(); }},
++    {"two 4K started before any frame", [](GuestHarness &g) {
++        Guest a(g, true), b(g, true);
++        CHECK(a.start() == 0 && b.start() == -12904); a.play(3); a.end(); b.end(); }},
++    {"an idle 4K session makes room", [](GuestHarness &g) {
++        Guest a(g, true), b(g, true);
++        CHECK(a.start() == 0); a.play(2); IOSleep(600);
++        CHECK(b.start() == 0); b.play(3); b.end(); a.end(); }},
++    {"small beside 4K", [](GuestHarness &g) {
++        Guest a(g, true), b(g, false);
++        CHECK(a.start() == 0); a.play(2); CHECK(b.start() == 0); b.play(20); a.pool(); CHECK(a.frame(false) == Guest::Picture); b.end(); a.end(); }},
++    {"STREAMON ENOMEM on the first session, the next one works", [](GuestHarness &g) {
++        for (int at : {0, 3, 8, 9, 11}) {   /* a reference picture, then each internal buffer's step */
++            Guest a(g, true), b(g, true);
++            CHECK(a.start() == 0); gRefuseInternal = at; CHECK(a.frame(true) == Guest::Failed);
++            dead(a, 0); CHECK(b.start() == 0); b.play(3); b.end(); a.end(); } }},
++    {"STREAMON ENOMEM on the second session, the first goes on", [](GuestHarness &g) {
++        Guest a(g, true), b(g, false), c(g, false);
++        CHECK(a.start() == 0); a.play(2); const uint64_t before = used();
++        CHECK(b.start() == 0); gRefuseInternal = 2; CHECK(b.frame(true) == Guest::Failed);
++        dead(b, before); a.pool(); CHECK(a.frame(false) == Guest::Picture);
++        CHECK(c.start() == 0); c.play(3); c.end(); b.end(); a.end(); }},
++    {"a picture's mapping refused", [](GuestHarness &g) {
++        Guest a(g, true), b(g, true);
++        CHECK(a.start() == 0); gRefuseMap = 3; CHECK(a.frame(true) == Guest::Failed); dead(a, 0); CHECK(b.start() == 0); b.play(2); b.end(); a.end(); }},
++    {"the range full behind the count", [](GuestHarness &g) {
++        IOLockLock(&gDeviceLock); int no = -1; const uint32_t held = takeSpace(0x16000000, &no); IOLockUnlock(&gDeviceLock); CHECK(held);
++        Guest a(g, true), b(g, true);
++        CHECK(a.start() == 0); CHECK(a.frame(true) == Guest::Failed); dead(a, 0x16000000);
++        IOLockLock(&gDeviceLock); CHECK(qcom_iris_iova_free(&gIova, held, 0x16000000)); IOLockUnlock(&gDeviceLock);
++        CHECK(b.start() == 0); b.play(3); b.end(); a.end(); }},
++    {"an input's mapping refused (T185B vt 6)", [](GuestHarness &g) {
++        Guest a(g, false), b(g, false);
++        CHECK(a.start() == 0); a.play(1);
++        /* Input buffer 0 is with the device: the next frame takes buffer 1, mapped at its first use. */
++        gFwSilent = true; int64_t id; a.send(false, &id); IOSleep(50); gRefuseMap = 0;
++        const bool failed = a.frame(false) == Guest::Failed; gFwSilent = false;
++        CHECK(failed); dead(a, 0); CHECK(b.start() == 0); b.play(3); b.end(); a.end(); }},
++    {"no sync sample ends in an error", [](GuestHarness &g) {
++        Guest a(g, false);
++        CHECK(a.start() == 0); a.play(20);
++        const uint64_t r = g.sendSimple(cc("dfin"), a.uuid); g.waitReply(cc("dfin"), r); IOSleep(50);   /* let go, too many frames to replay */
++        unsigned n = 0;
++        while (a.frame(false) == Guest::Dropped) CHECK(++n <= 600);
++        CHECK(n == 600 && a.frame(true) == Guest::Failed); a.end(); }},
++    {"a silent device ends in an error", [](GuestHarness &g) {
++        Guest a(g, false), b(g, false);
++        CHECK(a.start() == 0); a.play(1); gFwSilent = true;
++        int64_t id; for (int i = 0; i < 6; ++i) a.send(false, &id);
++        CHECK(a.frame(false, 9) == Guest::Failed); gFwSilent = false; dead(a, 0);
++        CHECK(b.start() == 0); b.play(2); b.end(); a.end(); }},
++    {"a second dfin while the device session closes is answered", [](GuestHarness &g) {
++        for (int k = 0; k < 8; ++k) {
++            Guest a(g, k & 1);
++            CHECK(a.start() == 0); a.play(3);
++            for (int n = 0; n < 3; ++n) { const uint64_t r = g.sendSimple(cc("dfin"), a.uuid); g.waitReply(cc("dfin"), r); usleep(unsigned(k) * 300); }
++            a.end(); } }},
++    {"where the time goes: a slow device is not a slow guest", [](GuestHarness &g) {
++        unsigned busy[2] = {};
++        for (int slow = 0; slow < 2; ++slow) {
++            memset(vt_host_trace, 0, sizeof vt_host_trace);
++            Guest a(g, true);
++            CHECK(a.start() == 0); a.play(2);
++            for (int i = 0; i < 6; ++i) {
++                if (slow) gFwSilent = true;   /* the picture comes 200 ms late: far above what a loaded host adds */
++                std::thread late([&] {
++                    if (!slow) return;
++                    IOSleep(200);
++                    IOLockLock(&gDeviceLock);
++                    gFwSilent = false;
++                    for (auto &f : gFwSessions) if (auto *is = findCoreSession(f.first)) fwProcessPending(is, f.second);
++                    IOLockUnlock(&gDeviceLock);
++                });
++                CHECK(a.frame(false) == Guest::Picture); late.join();
++                if (!slow) IOSleep(200);      /* the same pause, the device without a frame */
++            }
++            a.end();
++            unsigned id, pictures, wait, flush, give, lines = 0;
++            for (const char *line : vt_host_trace)
++                lines += sscanf(line, "vt %u us a picture, %u: device busy %u, surface wait %u, flush %u, give %u", &id, &pictures, &busy[slow], &wait, &flush, &give) == 6;
++            CHECK(lines == 1 && pictures == 8);
++        }
++        printf("vtspace: device busy %u us a picture, slowed %u\n", busy[0], busy[1]);
++        CHECK(busy[0] < 75000 && busy[1] > 120000);   /* 6 of 8 pictures: 150000 a picture */ }},
++    {"the first picture's steps, once a session, the slow one named", [](GuestHarness &g) {
++        for (int slow = 0; slow < 2; ++slow) {
++            memset(vt_host_trace, 0, sizeof vt_host_trace);
++            Guest a(g, true);
++            CHECK(a.start() == 0); a.pool();
++            if (slow) gFwSilent = true;   /* the format comes at once, the picture 800 ms late: the pictures' surfaces alone take 70 to 115 ms of it on the host */
++            std::thread late([&] {
++                if (!slow) return;
++                IOSleep(800);
++                IOLockLock(&gDeviceLock);
++                gFwSilent = false;
++                for (auto &f : gFwSessions) if (auto *is = findCoreSession(f.first)) fwProcessPending(is, f.second);
++                IOLockUnlock(&gDeviceLock);
++            });
++            int64_t first;
++            if (slow) { a.send(true, &first); IOSleep(80); }   /* a second one given before the first is out: counted from the first */
++            CHECK(a.frame(!slow) == Guest::Picture); late.join();
++            unsigned id, v[5] = {}, lines = 0;
++            const auto look = [&] {
++                for (const char *line : vt_host_trace)
++                    lines += sscanf(line, "vt %u first us: format %u, surfaces %u, map %u, stream on %u, decode %u", &id, v, v + 1, v + 2, v + 3, v + 4) == 6;
++            };
++            look();
++            CHECK(lines == 1);
++            printf("vtspace: first picture us: format %u, surfaces %u, map %u, stream on %u, decode %u\n", v[0], v[1], v[2], v[3], v[4]);
++            CHECK(slow ? v[4] > 500000 : v[4] < 250000);
++            CHECK(v[0] > 0 && v[0] < 250000 && v[1] < 250000 && v[2] < 250000 && v[3] < 250000);
++            memset(vt_host_trace, 0, sizeof vt_host_trace); lines = 0;
++            for (int i = 0; i < 3; ++i) CHECK(a.frame(false) == Guest::Picture);
++            look(); CHECK(lines == 0);
++            a.end();
++        } }},
++    {"device errors: started again after each, given up after three without a picture", [](GuestHarness &g) {
++        Guest a(g, false);
++        auto fail = [] {
++            IOLockLock(&gDeviceLock);
++            for (auto *s : gCore.sessions) if (s) qcom_iris_session_fail(s, HFI_ERROR_FATAL);
++            IOLockUnlock(&gDeviceLock);
++            IOSleep(100);
++        };
++        CHECK(a.start() == 0); a.play(1);
++        for (int i = 0; i < 5; ++i) { fail(); CHECK(a.frame(true) == Guest::Picture); }
++        gFwSilent = true; int64_t id;
++        for (int i = 0; i < 3; ++i) { fail(); if (i < 2) { a.send(true, &id); IOSleep(100); } }
++        gFwSilent = false; dead(a, 0); a.end(); }},
++};
++int main(void) {
++    gDirect = 1;   /* as on the device: the VPU writes into the guest's own surfaces */
++    setSpace(0x50400000u, 0x80000000u);
++    CHECK(vt_host_available());
++    GuestHarness g;
++    g.watchMapped = true;
++    g.host = vt_host_client_open(&g, GuestHarness::onHostSend, current_task(), proc_selfpid());
++    unsigned n = 0;
++    for (const Test &t : tests) { printf("vtspace: %s\n", t.name); fflush(stdout); t.run(g); clean(g); ++n; }
++    CHECK(gDirectSeen);
++    vt_host_client_close(g.host);
++    stopFwThread();
++    printf("vtspace: %u of %u cases passed\n", n, unsigned(sizeof tests / sizeof *tests));
++    return 0;
++}
+diff --git a/tools/check.sh b/tools/check.sh
+index 26c1d58..30b1b6f 100755
+--- a/tools/check.sh
++++ b/tools/check.sh
+@@ -50,10 +50,11 @@ vt_cxxflags="-std=gnu++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -Wn
+ clang $vt_cflags -c "$iris/iris_vpu_buffer.c" -o "$out/vt_vpu_buf.o"
+ clang $vt_cflags -c "$root/src/IrisBuffers.c" -o "$out/vt_buffers.o"
+ clang $vt_cflags -c "$root/src/IrisHfi.c" -o "$out/vt_hfi.o"
++clang $vt_cflags -c "$root/src/IrisIova.c" -o "$out/vt_iova.o"
+ clang $vt_cflags -c "$root/src/IrisSession.c" -o "$out/vt_session.o"
+ clang++ $vt_cxxflags -c "$root/kernel/IrisMedia.cpp" -o "$out/vt_media.o"
+ clang++ $vt_cxxflags -c "$root/kernel/VtHost.cpp" -o "$out/vt_host.o"
+ clang++ $vt_cxxflags -c "$root/tests/vthost_host.cpp" -o "$out/vt_test.o"
+-clang++ -fsanitize=address,undefined -pthread "$out/vt_vpu_buf.o" "$out/vt_buffers.o" "$out/vt_hfi.o" "$out/vt_session.o" \
++clang++ -fsanitize=address,undefined -pthread "$out/vt_vpu_buf.o" "$out/vt_buffers.o" "$out/vt_hfi.o" "$out/vt_iova.o" "$out/vt_session.o" \
+     "$out/vt_media.o" "$out/vt_host.o" "$out/vt_test.o" -o "$out/vthost_host"
+ "$out/vthost_host"

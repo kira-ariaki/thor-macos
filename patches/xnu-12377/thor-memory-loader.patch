@@ -1,0 +1,319 @@
+Thor: unused loader memory of the low DRAM bank. /chosen/darwinboot-memory-loader holds the blocks the loader proved unused
+(patches-external/ThorLoader.patch), /chosen/darwinboot-memory-loader-use = (level, then (base, size) pairs) names what may be
+taken. Level 1 reports the runs only. Level 2 also maps them, writes a pattern and compares it with memory every minute for ten
+minutes. Level 3 compares once after a minute, then gives the pages to the VM. Each run has its own result; any difference or refused
+load keeps all of them out of use. Applies after thor-memory-above.patch. No property: as before.
+
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -427,6 +427,21 @@
+ SECURITY_READ_ONLY_LATE(static unsigned int)            arm_vm_above_count;
+ 
+ /*
++ * Unused loader memory below the span. The loader lists it in /chosen/darwinboot-memory-loader, (base, size) pairs;
++ * /chosen/darwinboot-memory-loader-use = (level, then (base, size) pairs), 64-bit values, names what may be taken.
++ * What both have, less the kept ranges, goes into a table of its own; arm_vm_outside_range does not list it. Level 1
++ * only fills the table for the report. From level 2 on the first group's span grows over the runs, which gives them page
++ * entries and aperture addresses, and ml_loader_memory_thread checks them; level 3 gives the pages to the VM after the
++ * check. Without the property all of this stays 0.
++ */
++#define ARM_VM_LOADER_LEVEL_MAX 3
++#define ARM_VM_LOADER_RUNS      16      /* ML_LOADER_RUNS in machine_routines.c */
++SECURITY_READ_ONLY_LATE(uint32_t)                       arm_vm_loader_level;
++SECURITY_READ_ONLY_LATE(uint32_t)                       arm_vm_loader_ready;    /* the span covers the runs */
++SECURITY_READ_ONLY_LATE(static arm_vm_excluded_range_t) arm_vm_loader_table[ARM_VM_LOADER_RUNS];
++SECURITY_READ_ONLY_LATE(static unsigned int)            arm_vm_loader_count;
++
++/*
+  * Bounds of the kernelcache; used for accounting.
+  */
+ SECURITY_READ_ONLY_LATE(vm_offset_t) arm_vm_kernelcache_phys_start;
+@@ -865,6 +880,107 @@
+ 	return true;
+ }
+ 
++/*
++ * The unused loader memory, after the other groups are settled. A malformed property, a named range outside the DRAM
++ * the device tree names, too many runs, or a run that shares a page with another run: nothing is taken.
++ */
++static void
++arm_vm_loader_init(void)
++{
++	DTEntry chosen;
++	const uint8_t *use, *pairs, *reserved = NULL;
++	unsigned int use_size, pairs_size, reserved_size = 0;
++	const unsigned int first = arm_vm_outside_count;
++	uint32_t wanted = 1;
++	uint64_t level, from, to, base, end;
++	pmap_paddr_t low = arm_vm_outside_base, high = arm_vm_outside_end;
++	bool good = true;
++
++	PE_parse_boot_argn("memory-outside", &wanted, sizeof(wanted));
++	if (!wanted || SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-loader-use", (void const **)&use, &use_size) != kSuccess ||
++	    use_size < 3 * sizeof(uint64_t) || (use_size - sizeof(uint64_t)) % (2 * sizeof(uint64_t)) != 0 ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-loader", (void const **)&pairs, &pairs_size) != kSuccess) {
++		return;
++	}
++	memcpy(&level, use, sizeof(level));
++	if (level == 0 || level > ARM_VM_LOADER_LEVEL_MAX) {
++		return;
++	}
++	use += sizeof(level);
++	use_size -= sizeof(level);
++	for (unsigned int n = 0; arm_vm_outside_pair(use, use_size, n, &from, &to); n++) {
++		if (to <= from || ((from | to) & PAGE_MASK) != 0 || from < gDramBase || to > gPhysBase || to - gDramBase > gDramSize) {
++			return;
++		}
++	}
++	if (SecureDTGetProperty(chosen, "darwinboot-memory-outside-kept", (void const **)&reserved, &reserved_size) != kSuccess) {
++		reserved = NULL;
++		reserved_size = 0;
++	}
++	for (unsigned int n = 0; arm_vm_outside_pair(use, use_size, n, &from, &to); n++) {
++		for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
++			if (end <= base || end <= from || base >= to) {
++				continue;
++			}
++			arm_vm_outside_add(MAX(base, from), MIN(end, to), reserved, reserved_size, 0);
++		}
++	}
++	/* The first groups' table was the workplace only: the runs move to their own. */
++	const unsigned int found = arm_vm_outside_count - first;
++	if (arm_vm_outside_count >= ARM_VM_OUTSIDE_RANGES || found > ARM_VM_LOADER_RUNS) {
++		good = false;
++	}
++	for (unsigned int i = first; i < arm_vm_outside_count; i++) {
++		for (unsigned int j = 0; j < i; j++) {
++			if (arm_vm_outside_table[i].base < arm_vm_outside_table[j].end && arm_vm_outside_table[j].base < arm_vm_outside_table[i].end) {
++				good = false;
++			}
++		}
++	}
++	for (unsigned int i = 0; i < found; i++) {
++		if (good) {
++			arm_vm_loader_table[i] = arm_vm_outside_table[first + i];
++			low = MIN(low, arm_vm_loader_table[i].base);
++			high = MAX(high, arm_vm_loader_table[i].end);
++		}
++		arm_vm_outside_table[first + i].base = 0;
++		arm_vm_outside_table[first + i].end = 0;
++	}
++	arm_vm_outside_count = first;
++	if (!good) {
++		return;
++	}
++	arm_vm_loader_level = (uint32_t)level;
++	arm_vm_loader_count = found;
++	/* A first group is needed, as for the others. */
++	if (level < 2 || found == 0 || arm_vm_outside_end == 0) {
++		return;
++	}
++	low &= ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
++	high = (high + ARM_TT_TWIG_OFFMASK) & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
++	/* The rules of the first two groups, for the wider span. */
++	if (high > gPhysBase || (arm_vm_outside_high_end != 0 && high > arm_vm_outside_high_base) ||
++	    (high - low) + (arm_vm_outside_high_end - arm_vm_outside_high_base) > ((pmap_paddr_t)4 << 30)) {
++		return;
++	}
++	arm_vm_outside_base = low;
++	arm_vm_outside_end = high;
++	arm_vm_loader_ready = 1;
++}
++
++/* The runs of unused loader memory; false past the last. */
++bool
++arm_vm_loader_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end)
++{
++	if (index >= arm_vm_loader_count) {
++		return false;
++	}
++	*base = arm_vm_loader_table[index].base;
++	*end = arm_vm_loader_table[index].end;
++	return true;
++}
++
+ /* The runs of memory outside the span, in the order the loader listed them; false past the last. */
+ bool
+ arm_vm_outside_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end)
+@@ -2443,6 +2559,7 @@
+ 	arm_vm_outside_init();
+ 	arm_vm_outside_high_init();
+ 	arm_vm_above_init();
++	arm_vm_loader_init();
+ 	if (arm_vm_outside_end != 0) {
+ 		/*
+ 		 * The aperture's addresses for the memory outside the span: below the static region, 4 GiB and the
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2529,7 +2529,7 @@
+ 		return;
+ 	}
+ 	ml_above_adopt();
+-	ml_above_memory_state = ML_ABOVE_ADOPTED;
++	os_atomic_store(&ml_above_memory_state, ML_ABOVE_ADOPTED, release);     /* ml_loader_memory_thread waits for it */
+ }
+ 
+ __startup_func
+@@ -2549,6 +2549,161 @@
+ STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, ml_above_memory_start);
+ 
+ /*
++ * The unused loader memory below the span (arm_vm_init.c, arm_vm_loader_init), from level 2 on: the check of the memory
++ * above the span, with a result for each run. A refused load ends its run only, and a difference does not end the
++ * check, so one bad run does not hide another. Level 2 compares ten times and never uses the pages. Level 3 compares
++ * once and gives the pages to the VM only when every run is whole and clean.
++ */
++enum {
++	ML_LOADER_NONE = 0, ML_LOADER_WRITING = 1, ML_LOADER_WAITING = 2, ML_LOADER_CLEAN = 3, ML_LOADER_ADOPTED = 4,
++	ML_LOADER_DIFFERS = 5, ML_LOADER_REFUSED = 6,
++};
++#define ML_LOADER_RUNS 16               /* ARM_VM_LOADER_RUNS in arm_vm_init.c */
++uint32_t ml_loader_memory_state;
++uint32_t ml_loader_memory_adopted;
++uint32_t ml_loader_memory_rounds;       /* comparisons finished */
++uint32_t ml_loader_memory_ms[2];        /* writing, the longest comparison */
++uint32_t ml_loader_memory_run[ML_LOADER_RUNS][3];       /* pages with the pattern, pages that differed, pages refused */
++uint64_t ml_loader_memory_first[ML_LOADER_RUNS][3];     /* the run's first difference: address, found, written; or the refused address */
++
++extern bool arm_vm_loader_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end);
++extern uint32_t arm_vm_loader_level, arm_vm_loader_ready;
++
++static void
++ml_loader_write(void)
++{
++	pmap_paddr_t base, end;
++
++	for (unsigned int i = 0; i < ML_LOADER_RUNS && arm_vm_loader_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			if (pmap_adopt_outside_page((ppnum_t)atop(pa)) != KERN_SUCCESS) {
++				ml_loader_memory_run[i][2] = (uint32_t)atop(end - pa);
++				ml_loader_memory_first[i][0] = pa;
++				break;
++			}
++			const vm_offset_t va = phystokv(pa);
++			volatile uint64_t *words = (volatile uint64_t *)va;
++			for (unsigned int w = 0; w < PAGE_SIZE / sizeof(uint64_t); w++) {
++				words[w] = ml_above_pattern(pa + w * sizeof(uint64_t));
++			}
++			FlushPoC_DcacheRegion(va, PAGE_SIZE);
++			ml_loader_memory_run[i][0]++;
++		}
++	}
++}
++
++static void
++ml_loader_compare(void)
++{
++	pmap_paddr_t base, end;
++
++	for (unsigned int i = 0; i < ML_LOADER_RUNS && arm_vm_loader_range(i, &base, &end); i++) {
++		end = base + ptoa_64(ml_loader_memory_run[i][0]);
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			const vm_offset_t va = phystokv(pa);
++			const volatile uint64_t *words = (const volatile uint64_t *)va;
++
++			FlushPoC_DcacheRegion(va, PAGE_SIZE);
++			for (unsigned int w = 0; w < PAGE_SIZE / sizeof(uint64_t); w++) {
++				const uint64_t want = ml_above_pattern(pa + w * sizeof(uint64_t));
++				const uint64_t got = words[w];
++
++				if (__improbable(got != want)) {
++					/* A refused run keeps the refused address. */
++					if (ml_loader_memory_run[i][1]++ == 0 && ml_loader_memory_run[i][2] == 0) {
++						ml_loader_memory_first[i][0] = pa + w * sizeof(uint64_t);
++						ml_loader_memory_first[i][1] = got;
++						ml_loader_memory_first[i][2] = want;
++					}
++					break;
++				}
++			}
++		}
++	}
++	ml_loader_memory_rounds++;
++}
++
++static void
++ml_loader_adopt(void)
++{
++	pmap_paddr_t base, end;
++
++	for (unsigned int i = 0; i < ML_LOADER_RUNS && arm_vm_loader_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			vm_page_create_canonical((ppnum_t)atop(pa));
++			ml_loader_memory_adopted++;
++		}
++	}
++	const uint64_t bytes = ptoa_64(ml_loader_memory_adopted);
++	max_mem += bytes;
++	max_mem_actual += bytes;
++	mem_actual += bytes;
++	sane_size += bytes;
++	machine_info.max_mem += bytes;
++}
++
++static void
++ml_loader_wait(void)
++{
++	assert_wait_timeout((event_t)&ml_loader_memory_state, THREAD_UNINT, ML_ABOVE_WAIT_SECONDS, NSEC_PER_SEC);
++	thread_block(THREAD_CONTINUE_NULL);
++}
++
++static void
++ml_loader_memory_thread(void *parameter __unused, wait_result_t result __unused)
++{
++	const uint32_t rounds = (arm_vm_loader_level >= 3) ? 1 : ML_ABOVE_ROUNDS;
++	uint32_t bad = 0, refused = 0;
++	uint64_t start = mach_absolute_time();
++
++	ml_loader_memory_state = ML_LOADER_WRITING;
++	ml_loader_write();
++	ml_loader_memory_ms[0] = ml_above_ms_since(start);
++	ml_loader_memory_state = ML_LOADER_WAITING;
++	for (uint32_t i = 0; i < rounds; i++) {
++		ml_loader_wait();
++		start = mach_absolute_time();
++		ml_loader_compare();
++		ml_loader_memory_ms[1] = MAX(ml_loader_memory_ms[1], ml_above_ms_since(start));
++	}
++	for (unsigned int i = 0; i < ML_LOADER_RUNS; i++) {
++		bad += ml_loader_memory_run[i][1];
++		refused += ml_loader_memory_run[i][2];
++	}
++	if (bad != 0 || refused != 0) {
++		ml_loader_memory_state = (bad != 0) ? ML_LOADER_DIFFERS : ML_LOADER_REFUSED;
++		return;
++	}
++	if (arm_vm_loader_level < 3) {
++		ml_loader_memory_state = ML_LOADER_CLEAN;
++		return;
++	}
++	/* The memory sizes have one writer at a time: the thread for the memory above the span comes first. */
++	while (arm_vm_above_end != 0 && arm_vm_above_level >= 3 &&
++	    os_atomic_load(&ml_above_memory_state, acquire) < ML_ABOVE_ADOPTED) {
++		ml_loader_wait();
++	}
++	ml_loader_adopt();
++	ml_loader_memory_state = ML_LOADER_ADOPTED;
++}
++
++__startup_func
++static void
++ml_loader_memory_start(void)
++{
++	thread_t thread;
++
++	/* Level 1, no property, or no run: nothing is mapped, read or written. */
++	if (arm_vm_loader_ready == 0) {
++		return;
++	}
++	if (kernel_thread_start(ml_loader_memory_thread, NULL, &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	}
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, ml_loader_memory_start);
++
++/*
+  *	Routine:        ml_static_mfree
+  *	Function:
+  */

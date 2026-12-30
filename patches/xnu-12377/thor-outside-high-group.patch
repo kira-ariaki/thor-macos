@@ -1,0 +1,279 @@
+Thor: a second group of memory outside the window. The kernel adopts free runs below its window only inside the DRAM the
+device tree names (0x80000000 + 2 GiB) and within one 4 GiB span; the high bank's strip 0x880000000..0x8b8400000 fails
+both. /chosen/darwinboot-memory-outside-high = (base, size) names one more range to adopt from. A kept entry that covers
+that whole range is the one the property releases; every other kept entry holds inside it. The group's page entries and
+aperture addresses follow the first group's, so the 30 GiB between them cost nothing. No property: as before.
+
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -582,6 +582,10 @@
+ SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_outside_last_phys = (pmap_paddr_t) 0;
+ SECURITY_READ_ONLY_LATE(unsigned int)   vm_outside_first_index = UINT_MAX;
+ SECURITY_READ_ONLY_LATE(uint64_t *)     vm_outside_valid = NULL;
++/* Its second group; these values hold no page. */
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_outside_high_first_phys = ~(pmap_paddr_t) 0;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_outside_high_last_phys = (pmap_paddr_t) 0;
++SECURITY_READ_ONLY_LATE(unsigned int)   vm_outside_high_first_index = UINT_MAX;
+ 
+ SECURITY_READ_ONLY_LATE(boolean_t)      pmap_initialized = FALSE;       /* Has pmap_init completed? */
+ 
+@@ -2965,7 +2969,8 @@
+ 	 *	pmap_expand().
+ 	 */
+ 	/* A page's offset in the object is its index in the per-page tables: the span's pages, then those outside it. */
+-	_vm_object_allocate(mem_size + (vm_outside_last_phys - vm_outside_first_phys), pmap_object, VM_MAP_SERIAL_SPECIAL);
++	const pmap_paddr_t outside_high_size = (vm_outside_high_last_phys != 0) ? (vm_outside_high_last_phys - vm_outside_high_first_phys) : 0;
++	_vm_object_allocate(mem_size + (vm_outside_last_phys - vm_outside_first_phys) + outside_high_size, pmap_object, VM_MAP_SERIAL_SPECIAL);
+ 	pmap_object->copy_strategy = MEMORY_OBJECT_COPY_NONE;
+ 
+ 	/*
+@@ -7967,7 +7972,7 @@
+ 	if (ptoa(last) < vm_first_phys) {
+ 		/* Below the span only the adopted pages of the memory outside it are managed. */
+ 		for (ppnum_t pn = first; pn <= last; pn++) {
+-			if (ptoa(pn) >= vm_outside_last_phys) {
++			if (ptoa(pn) >= MAX(vm_outside_last_phys, vm_outside_high_last_phys)) {
+ 				break;
+ 			}
+ 			if (pa_valid(ptoa(pn))) {
+@@ -7990,10 +7995,10 @@
+ {
+ 	const pmap_paddr_t pa = ptoa(pn);
+ 
+-	if ((pa < vm_outside_first_phys) || (pa >= vm_outside_last_phys)) {
++	unsigned int page;
++	if (!pa_outside_page(pa, &page)) {
+ 		return KERN_INVALID_ARGUMENT;
+ 	}
+-	const unsigned int page = (unsigned int)atop(pa - vm_outside_first_phys);
+ 	const uint64_t bit = 1ULL << (page % 64);
+ 	if (os_atomic_load(&vm_outside_valid[page / 64], relaxed) & bit) {
+ 		return KERN_ALREADY_IN_SET;
+--- a/osfmk/arm/pmap/pmap_data.c
++++ b/osfmk/arm/pmap/pmap_data.c
+@@ -636,7 +636,9 @@
+ 
+ 	/* Number of VM pages that span all of kernel-managed memory, then those of the memory outside the span. */
+ 	extern pmap_paddr_t arm_vm_outside_base, arm_vm_outside_end;
+-	const unsigned int outside_pages = (unsigned int)atop(arm_vm_outside_end - arm_vm_outside_base);
++	extern pmap_paddr_t arm_vm_outside_high_base, arm_vm_outside_high_end;
++	const unsigned int outside_low_pages = (unsigned int)atop(arm_vm_outside_end - arm_vm_outside_base);
++	const unsigned int outside_pages = outside_low_pages + (unsigned int)atop(arm_vm_outside_high_end - arm_vm_outside_high_base);
+ 	unsigned int npages = (unsigned int)atop(mem_size) + outside_pages;
+ 	const vm_size_t outside_valid_size = ((outside_pages + 63) / 64) * sizeof(uint64_t);
+ 
+@@ -677,6 +679,11 @@
+ 		vm_outside_first_phys = arm_vm_outside_base;
+ 		vm_outside_last_phys = arm_vm_outside_end;
+ 		vm_outside_first_index = (unsigned int)atop(mem_size);
++		if (arm_vm_outside_high_end != 0) {
++			vm_outside_high_first_phys = arm_vm_outside_high_base;
++			vm_outside_high_last_phys = arm_vm_outside_high_end;
++			vm_outside_high_first_index = vm_outside_first_index + outside_low_pages;
++		}
+ 	}
+ 	avail_start = PMAP_ALIGN(avail_start + outside_valid_size, __alignof(pmap_io_range_t));
+ 
+--- a/osfmk/arm/pmap/pmap_data.h
++++ b/osfmk/arm/pmap/pmap_data.h
+@@ -72,6 +72,35 @@
+ extern pmap_paddr_t vm_outside_first_phys, vm_outside_last_phys;
+ extern unsigned int vm_outside_first_index;
+ extern uint64_t *vm_outside_valid;
++/**
++ * The second group of that memory (arm_vm_init.c, arm_vm_outside_high_base). Its
++ * bits and entries follow the first group's. Without one the first address and
++ * index are the largest value there is, so no page compares into it.
++ */
++extern pmap_paddr_t vm_outside_high_first_phys, vm_outside_high_last_phys;
++extern unsigned int vm_outside_high_first_index;
++
++/**
++ * The bit of a page in vm_outside_valid, for both groups.
++ *
++ * @param pa   The physical address.
++ * @param page The bit's number.
++ * @return false when the address lies in neither group.
++ */
++static inline bool
++pa_outside_page(pmap_paddr_t pa, unsigned int *page)
++{
++	if ((pa >= vm_outside_first_phys) && (pa < vm_outside_last_phys)) {
++		*page = (unsigned int)atop(pa - vm_outside_first_phys);
++		return true;
++	}
++	if ((pa >= vm_outside_high_first_phys) && (pa < vm_outside_high_last_phys)) {
++		*page = (vm_outside_high_first_index - vm_outside_first_index) +
++		    (unsigned int)atop(pa - vm_outside_high_first_phys);
++		return true;
++	}
++	return false;
++}
+ 
+ /**
+  * Return whether the given address represents a kernel-managed physical page.
+@@ -88,10 +117,10 @@
+ 	if (__probable(pa >= vm_first_phys)) {
+ 		return pa < vm_last_phys;
+ 	}
+-	if ((pa < vm_outside_first_phys) || (pa >= vm_outside_last_phys)) {
++	unsigned int page;
++	if (!pa_outside_page(pa, &page)) {
+ 		return false;
+ 	}
+-	const unsigned int page = (unsigned int)atop(pa - vm_outside_first_phys);
+ 	return (os_atomic_load(&vm_outside_valid[page / 64], relaxed) >> (page % 64)) & 1;
+ }
+ 
+@@ -119,6 +148,9 @@
+ 	if (__probable(pa >= vm_first_phys)) {
+ 		return (unsigned int)atop(pa - vm_first_phys);
+ 	}
++	if (pa >= vm_outside_high_first_phys) {
++		return vm_outside_high_first_index + (unsigned int)atop(pa - vm_outside_high_first_phys);
++	}
+ 	return vm_outside_first_index + (unsigned int)atop(pa - vm_outside_first_phys);
+ }
+ 
+@@ -133,6 +165,9 @@
+ 	if (__probable(pai < vm_outside_first_index)) {
+ 		return vm_first_phys + ((pmap_paddr_t)pai << PAGE_SHIFT);
+ 	}
++	if (pai >= vm_outside_high_first_index) {
++		return vm_outside_high_first_phys + ((pmap_paddr_t)(pai - vm_outside_high_first_index) << PAGE_SHIFT);
++	}
+ 	return vm_outside_first_phys + ((pmap_paddr_t)(pai - vm_outside_first_index) << PAGE_SHIFT);
+ }
+ 
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -400,6 +400,17 @@
+ SECURITY_READ_ONLY_LATE(vm_map_address_t)               arm_vm_outside_va_end;
+ SECURITY_READ_ONLY_LATE(static arm_vm_excluded_range_t) arm_vm_outside_table[ARM_VM_OUTSIDE_RANGES];
+ SECURITY_READ_ONLY_LATE(static unsigned int)            arm_vm_outside_count;
++/*
++ * A second group of runs, in a bank far above the first: /chosen/darwinboot-memory-outside-high names one (base, size)
++ * range below the span and above the DRAM the device tree names, and the loader's runs inside it are adopted too. The
++ * gap between the groups gets neither addresses nor entries: the second group's follow the first's directly. Without
++ * the property both stay 0 and the first group is what it was.
++ */
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_outside_high_base;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_outside_high_end;
++/* The named range while its runs are added: a kept entry that covers all of it is released, any other holds. */
++SECURITY_READ_ONLY_LATE(static uint64_t)                arm_vm_outside_release_from;
++SECURITY_READ_ONLY_LATE(static uint64_t)                arm_vm_outside_release_to;
+ 
+ /*
+  * Bounds of the kernelcache; used for accounting.
+@@ -636,6 +647,9 @@
+ 		if (r_end <= r_base || r_end <= base || r_base >= end) {
+ 			continue;
+ 		}
++		if (arm_vm_outside_release_to != 0 && r_base <= arm_vm_outside_release_from && r_end >= arm_vm_outside_release_to) {
++			continue;
++		}
+ 		if (base < r_base) {
+ 			arm_vm_outside_add(base, r_base, reserved, reserved_size, i + 1);
+ 		}
+@@ -705,6 +719,66 @@
+ 	arm_vm_outside_end = high;
+ }
+ 
++/*
++ * The second group, after the first is settled. It is dropped whole, and the first left as it is, when the property is
++ * malformed, a run does not fit the table, or both groups together need more than 4 GiB of addresses.
++ */
++static void
++arm_vm_outside_high_init(void)
++{
++	DTEntry chosen;
++	const uint8_t *range, *pairs, *reserved = NULL;
++	unsigned int range_size, pairs_size, reserved_size = 0;
++	const unsigned int first = arm_vm_outside_count;
++	uint32_t wanted = 1;
++	uint64_t from, to, base, end;
++	pmap_paddr_t low = ~(pmap_paddr_t)0, high = 0;
++
++	PE_parse_boot_argn("memory-outside", &wanted, sizeof(wanted));
++	if (!wanted || SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-outside-high", (void const **)&range, &range_size) != kSuccess ||
++	    range_size != 2 * sizeof(uint64_t) || !arm_vm_outside_pair(range, range_size, 0, &from, &to) ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-outside", (void const **)&pairs, &pairs_size) != kSuccess) {
++		return;
++	}
++	if (to <= from || from < gDramBase + gDramSize || to > gPhysBase || ((from | to) & PAGE_MASK) != 0) {
++		return;
++	}
++	if (SecureDTGetProperty(chosen, "darwinboot-memory-outside-kept", (void const **)&reserved, &reserved_size) != kSuccess) {
++		reserved = NULL;
++		reserved_size = 0;
++	}
++	arm_vm_outside_release_from = from;
++	arm_vm_outside_release_to = to;
++	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
++		if (end <= base || base < from || end > to) {
++			continue;
++		}
++		arm_vm_outside_add(base, end, reserved, reserved_size, 0);
++	}
++	arm_vm_outside_release_to = 0;
++	for (unsigned int i = first; i < arm_vm_outside_count; i++) {
++		low = MIN(low, arm_vm_outside_table[i].base);
++		high = MAX(high, arm_vm_outside_table[i].end);
++	}
++	if (arm_vm_outside_count == first) {
++		return;
++	}
++	low &= ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
++	high = (high + ARM_TT_TWIG_OFFMASK) & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
++	if (high > gPhysBase) {
++		high = gPhysBase & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
++	}
++	/* A first group is needed: its base and end mark memory outside as present everywhere else. */
++	if (arm_vm_outside_end == 0 || arm_vm_outside_count >= ARM_VM_OUTSIDE_RANGES || low < arm_vm_outside_end || high <= low ||
++	    (high - low) + (arm_vm_outside_end - arm_vm_outside_base) > ((pmap_paddr_t)4 << 30)) {
++		arm_vm_outside_count = first;
++		return;
++	}
++	arm_vm_outside_high_base = low;
++	arm_vm_outside_high_end = high;
++}
++
+ /* The runs of memory outside the span, in the order the loader listed them; false past the last. */
+ bool
+ arm_vm_outside_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end)
+@@ -2011,6 +2085,16 @@
+ 		temp_ptov_table[ptov_index].len = arm_vm_outside_end - arm_vm_outside_base;
+ 		++ptov_index;
+ 	}
++	if (arm_vm_outside_high_end != 0) {
++		/* The second group, at the addresses behind the first. */
++		if (__improbable(ptov_index >= PTOV_TABLE_SIZE)) {
++			panic("%s: PTOV table limit exceeded by the second group outside the span", __func__);
++		}
++		temp_ptov_table[ptov_index].pa = arm_vm_outside_high_base;
++		temp_ptov_table[ptov_index].va = arm_vm_outside_va + (arm_vm_outside_end - arm_vm_outside_base);
++		temp_ptov_table[ptov_index].len = arm_vm_outside_high_end - arm_vm_outside_high_base;
++		++ptov_index;
++	}
+ 
+ 	// Sort in descending order of segment length.  LUT traversal is linear, so largest (most likely used)
+ 	// segments should be placed earliest in the table to optimize lookup performance.
+@@ -2260,6 +2344,7 @@
+ 	static_memory_end = physmap_base + mem_size + (PTOV_TABLE_SIZE * ARM_TT_TWIG_SIZE); // worst possible case for block alignment
+ 	physmap_end = physmap_base + real_phys_size + (PTOV_TABLE_SIZE * ARM_TT_TWIG_SIZE);
+ 	arm_vm_outside_init();
++	arm_vm_outside_high_init();
+ 	if (arm_vm_outside_end != 0) {
+ 		/*
+ 		 * The aperture's addresses for the memory outside the span: below the static region, 4 GiB and the
+@@ -2267,7 +2352,8 @@
+ 		 * On 16 KiB pages an L1 entry spans 64 GiB (exceeding the kernel VA budget below the static region),
+ 		 * so align to 32 MiB twig boundaries instead.
+ 		 */
+-		const vm_map_size_t length = arm_vm_outside_end - arm_vm_outside_base;
++		const vm_map_size_t length = (arm_vm_outside_end - arm_vm_outside_base) +
++		    (arm_vm_outside_high_end - arm_vm_outside_high_base);
+ #if __ARM_16K_PG__
+ 		const vm_map_address_t under = (gVirtBase & ~((vm_map_address_t)ARM_TT_TWIG_OFFMASK)) - ((vm_map_address_t)4 << 30);
+ 		arm_vm_outside_va = under - ROUND_TWIG(length);

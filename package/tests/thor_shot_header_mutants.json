@@ -1,0 +1,122 @@
+[
+ [
+  "(s->va & 7u) || ",
+  ""
+ ],
+ [
+  "!s->va || ",
+  ""
+ ],
+ [
+  "!s->width || ",
+  ""
+ ],
+ [
+  "!s->height || ",
+  ""
+ ],
+ [
+  "s->width > THOR_SHOT_MAX_SIDE || ",
+  ""
+ ],
+ [
+  "|| s->height > THOR_SHOT_MAX_SIDE",
+  ""
+ ],
+ [
+  "s->stride > THOR_SHOT_MAX_STRIDE || ",
+  ""
+ ],
+ [
+  "(s->stride & 7u) || ",
+  ""
+ ],
+ [
+  "s->stride < s->width * 4u",
+  "s->stride < s->width"
+ ],
+ [
+  "s->stride < s->width * 4u",
+  "s->stride <= s->width * 4u"
+ ],
+ [
+  "need <= s->bytes",
+  "need < s->bytes"
+ ],
+ [
+  "need <= s->bytes && ",
+  ""
+ ],
+ [
+  " && need <= UINT64_MAX - s->va",
+  ""
+ ],
+ [
+  "return arg == 1u || arg == 3u ? arg : 0u;",
+  "return arg;"
+ ],
+ [
+  "rotation ? system_height : system_width",
+  "system_width"
+ ],
+ [
+  "rotation ? system_width : system_height",
+  "system_height"
+ ],
+ [
+  "s->bytes % s->height == 0u && ",
+  ""
+ ],
+ [
+  " && s->bytes / s->height <= THOR_SHOT_MAX_STRIDE",
+  ""
+ ],
+ [
+  "if (s->height && s->bytes",
+  "if (s->bytes"
+ ],
+ [
+  "#define THOR_SHOT_CHUNK 32768u",
+  "#define THOR_SHOT_CHUNK 65536u"
+ ],
+ [
+  "return sizeof(struct thor_shot_header) + thor_shot_data_bytes(s);",
+  "return thor_shot_data_bytes(s);"
+ ],
+ [
+  "h->rotation = s->rotation;",
+  "h->rotation = 0;"
+ ],
+ [
+  "h->flags = s->flags;",
+  ""
+ ],
+ [
+  "h->screen = s->screen;",
+  ""
+ ],
+ [
+  "h->count = s->count;",
+  "h->count = (uint32_t)s->count;"
+ ],
+ [
+  "h->count = s->count;",
+  "h->count = s->va;"
+ ],
+ [
+  "h->stride = s->stride;",
+  "h->stride = s->width * 4u;"
+ ],
+ [
+  "i < bytes / 8u",
+  "i + 1u < bytes / 8u"
+ ],
+ [
+  "#define THOR_SHOT_BGRA 0x41524742u",
+  "#define THOR_SHOT_BGRA 0x41424752u"
+ ],
+ [
+  "h->uptime_ms = uptime_ms;",
+  "h->uptime_ms = 0;"
+ ]
+]

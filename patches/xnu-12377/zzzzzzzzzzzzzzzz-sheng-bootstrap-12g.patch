@@ -1,0 +1,22 @@
+S9U: map windows above 8 GiB at boot. sheng-bootstrap-8g gives the native 4 KiB bootstrap tables 24 pages.
+A 9 GiB window fits start.s, but arm_vm_init (DEVELOPMENT) counts the physical aperture slide too and panics
+with BOOTSTRAP_TABLE_SIZE too small at a slide above about 0.7 GiB. 32 pages cover 12 GiB at any slide.
+
+--- a/osfmk/arm/pmap/pmap.h
++++ b/osfmk/arm/pmap/pmap.h
+@@ -116,10 +116,12 @@
+  */
+ #define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 34)
+ #elif !defined(APPLE_ARM64_ARCH_FAMILY) && !__ARM_16K_PG__
+-/* Native 4 KiB: two roots plus up to nine L2 pages per 8 GiB mapping (one a GiB, one more when the base
+- * straddles a 1 GiB boundary), for the V=P and the kernel mappings: 20 pages. 24 leaves room.
++/* Native 4 KiB, S9U windows up to 12 GiB. start.s needs two roots plus one L2 page a GiB of each mapping and one
++ * more when its base straddles a 1 GiB boundary. arm_vm_init's DEVELOPMENT check also counts the physical
++ * aperture's slide (up to 1 GiB): 2 * (2 + ceil(mapped / 1 GiB)) pages, 26 for a 9 GiB window at the worst slide,
++ * 32 for 12 GiB.
+  */
+-#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 24)
++#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 32)
+ #else /* defined(ARM_LARGE_MEMORY) */
+ #define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 8)
+ #endif /* defined(ARM_LARGE_MEMORY) */

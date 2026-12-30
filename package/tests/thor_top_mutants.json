@@ -1,0 +1,327 @@
+[
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!primary || !rotateMode() || !loop || topSync)return;",
+  "if(!primary || (!rotateMode() && !loop) || !loop || topSync)return;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!primary || !rotateMode() || !loop || topSync)return;",
+  "if(!rotateMode() || !loop || topSync)return;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!primary || !rotateMode() || !loop || topSync)return;",
+  "if(!primary || !rotateMode() || !loop)return;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        topObserved(NLT_EV_SWAP,0,0);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "const bool on=topLimit()!=0;",
+  "const bool on=true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!on && !__atomic_load_n(&topUsed,__ATOMIC_RELAXED))return;",
+  "if(!on)return;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!on && !__atomic_load_n(&topUsed,__ATOMIC_RELAXED))return;",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "const unsigned q=on?secondFences(&submitted,&retired):NLS_FQ_NONE;\n        if(IOWorkLoop",
+  "const unsigned q=!on?secondFences(&submitted,&retired):NLS_FQ_NONE;\n        if(IOWorkLoop"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(topWaiting==request)dropTop();\n        if(on) {",
+  "        if(on) {"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "nls_fence_capture(nls_sync_new(topSync,request),q,submitted);",
+  "nls_fence_capture(nls_sync_find(topSync,request)?nls_sync_find(topSync,request):nls_sync_new(topSync,request),q,submitted);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "nls_fence_capture(nls_sync_new(topSync,request),q,submitted);",
+  "nls_sync_new(topSync,request);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "            nls_fence_capture_rest(topSync,q,submitted,nowUs());\n            __atomic_store_n(&topUsed,1u",
+  "            __atomic_store_n(&topUsed,1u"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        } else {nls_sync_clear(topSync);__atomic_store_n(&topUsed,0u,__ATOMIC_RELAXED);}\n    }\n    void dropTop",
+  "        }\n    }\n    void dropTop"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topWaiting=nullptr;if(topWaitTimer)topWaitTimer->cancelTimeout();\n        topObserved(NLT_EV_DROP",
+  "topWaiting=nullptr;\n        topObserved(NLT_EV_DROP"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        topObserved(NLT_EV_DROP,0,0);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(topWaiting && topWaiting!=request)dropTop();\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(e){e->waited=nls_clamp32(nowUs()-e->since);nls_f_fill(f,e,0,e->limit);}",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "                topWaiting=nullptr;topWaitTimer->cancelTimeout();\n                topObserved(NLT_EV_FENCE",
+  "                topObserved(NLT_EV_FENCE"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "NLT_B_WAITED|NLT_B_CUT",
+  "NLT_B_WAITED"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "            if(e)e->req=nullptr;\n            return true;",
+  "            return true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(!limit) {\n            if(waited)",
+  "        if(!limit && !waited) {\n            if(waited)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(e->done)return true;\n        uint32_t",
+  "        uint32_t"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "nls_fence_step(e,1,limit,q,submitted,retired,nowUs())",
+  "nls_fence_step(e,0,limit,q,submitted,retired,nowUs())"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "nls_fence_step(e,1,limit,q,submitted,retired,nowUs())",
+  "nls_fence_step(e,1,40000,q,submitted,retired,nowUs())"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "nls_fence_step(e,1,limit,q,submitted,retired,nowUs())",
+  "nls_fence_step(e,1,limit,q,submitted,submitted,nowUs())"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!waited){topWaiting=request;topObserved(NLT_EV_WAIT,0,0);}",
+  "topWaiting=request;topObserved(NLT_EV_WAIT,0,0);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topWaitTimer->setTimeoutUS(NLS_POLL_US);return false;",
+  "return false;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topWaitTimer->setTimeoutUS(NLS_POLL_US);return false;",
+  "topWaitTimer->setTimeoutUS(NLS_POLL_US*20u);return false;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topObserved(NLT_EV_FENCE,reinterpret_cast<uintptr_t>(f),waited?NLT_B_WAITED:0u);",
+  "topObserved(NLT_EV_FENCE,reinterpret_cast<uintptr_t>(f),0u);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "request && self->pendingSwapRequest()==request && self->isValidated(request) && !self->readyTop(request)",
+  "request && self->isValidated(request) && !self->readyTop(request)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "request && self->pendingSwapRequest()==request && self->isValidated(request) && !self->readyTop(request)",
+  "request && !self->readyTop(request)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        self->dropTop();\n        self->kickSwapQueue();",
+  "        self->dropTop();"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        topObserved(NLT_EV_COPY,0,0);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        topObserved(NLT_EV_COPY,0,0);\n        if(nls_swap *e=nls_sync_find(topSync,request))e->req=nullptr;\n",
+  "        topObserved(NLT_EV_COPY,0,0);\n        (void)request;\n"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        dropTop();nls_sync_clear(topSync);__atomic_store_n(&topUsed,0u,__ATOMIC_RELAXED);\n",
+  "        dropTop();\n"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        dropTop();nls_sync_clear(topSync);__atomic_store_n(&topUsed,0u,__ATOMIC_RELAXED);\n",
+  "        nls_sync_clear(topSync);__atomic_store_n(&topUsed,0u,__ATOMIC_RELAXED);\n"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "OSSafeReleaseNULL(topWaitTimer);dropTop();",
+  "OSSafeReleaseNULL(topWaitTimer);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        topWaitTimer->cancelTimeout();\n        if(IOWorkLoop *loop=getWorkLoop())loop->removeEventSource(topWaitTimer);\n        OSSafeReleaseNULL(topWaitTimer);",
+  "        topWaitTimer->cancelTimeout();\n        topWaitTimer=nullptr;"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "us > NLS_FENCE_MS_MAX * 1000u ? NLS_FENCE_MS_MAX * 1000u : us",
+  "us"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "#define NLT_EV_DROP 5u",
+  "#define NLT_EV_DROP 7u"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "if (ms < 0 || ms > THOR_TOP_LIM_MAX) return 0;",
+  "if (ms < 1 || ms > THOR_TOP_LIM_MAX) return 0;"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "if (ms < 0 || ms > THOR_TOP_LIM_MAX) return 0;",
+  "if (ms > THOR_TOP_LIM_MAX) return 0;"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "if (ms < 0 || ms > THOR_TOP_LIM_MAX) return 0;",
+  "if (ms < 0 || ms > THOR_TOP_LIM_MAX + 1) return 0;"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "if (ms < 0 || ms > THOR_TOP_LIM_MAX) return 0;",
+  "if (ms < 0 || ms >= THOR_TOP_LIM_MAX) return 0;"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "(uint32_t)ms * 1000u",
+  "(uint32_t)ms * 1024u"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "    __atomic_store_n(&r->w[TTP_LMAX], 0u, __ATOMIC_RELAXED);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTop.h",
+  "(flags & 1u) ? TTP_TMO : (flags & 2u) ? TTP_UNK",
+  "(flags & 2u) ? TTP_UNK : (flags & 1u) ? TTP_TMO"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "waited ? TTP_PASS : TTP_READY",
+  "waited ? TTP_READY : TTP_PASS"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "    if (flags & 4u) thor_top_add(&r->w[TTP_LATE]);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTop.h",
+  "(uint64_t)f[THOR_TOP_F_WAITED], __ATOMIC_RELAXED",
+  "1u, __ATOMIC_RELAXED"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "thor_top_max(&r->w[TTP_WMAX], f[THOR_TOP_F_WAITED]);",
+  ""
+ ],
+ [
+  "b:package/ThorTop.h",
+  "thor_top_max(&r->w[TTP_LMAX], f[THOR_TOP_F_WAITED]);",
+  ""
+ ],
+ [
+  "b:package/ThorTop.h",
+  "thor_top_add(&r->w[TTP_WAITS]);",
+  "thor_top_add(&r->w[TTP_READY]);"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "#define THOR_TOP_CAP 320u",
+  "#define THOR_TOP_CAP 200u"
+ ],
+ [
+  "b:package/ThorTop.h",
+  "#define THOR_TOP_F_WAITED 3u",
+  "#define THOR_TOP_F_WAITED 2u"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "if (req->newptr && req->newlen != sizeof(int)) return EINVAL;\n    int ms = static_cast<int>(",
+  "\n    int ms = static_cast<int>("
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "if (error || !req->newptr) return error;\n    return thor_top_lim_set(",
+  "if (error) return error;\n    return thor_top_lim_set("
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "thor_top_lim_set(&state->rec, ms) ? 0 : EINVAL;",
+  "thor_top_lim_set(&state->rec, ms) ? 0 : 0;"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "int countSysctl(struct sysctl_oid *, void *, int, struct sysctl_req *req) {\n    if (req->newptr) return EPERM;\n",
+  "int countSysctl(struct sysctl_oid *, void *, int, struct sysctl_req *req) {\n"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "top_stage != 10u || ",
+  "top_stage > 10u || "
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "(turn != 1u && turn != 3u)",
+  "turn != 3u"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "(turn != 1u && turn != 3u)",
+  "!turn"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  " || __atomic_load_n(&gState, __ATOMIC_ACQUIRE)) return;",
+  ") return;"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "w[TTP_CUT], w[TTP_DROP]",
+  "w[TTP_DROP], w[TTP_CUT]"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "w[TTP_WMAX], w[TTP_LMAX]\n",
+  "w[TTP_LMAX], w[TTP_WMAX]\n"
+ ]
+]

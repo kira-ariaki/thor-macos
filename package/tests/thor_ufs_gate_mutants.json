@@ -1,0 +1,110 @@
+[
+[
+"if (!present || value == 0u) return 0u;",
+"if (!present || value == 0u) return 1u;"
+],
+[
+"if (!present || value == 0u) return 0u;",
+"if (value == 0u) return 0u;"
+],
+[
+"return value > kThorUfsAh8MaxMs ? kThorUfsAh8MaxMs : value;",
+"return value >= kThorUfsAh8MaxMs ? kThorUfsAh8MaxMs - 1 : value;"
+],
+[
+"static const uint32_t kThorUfsAhitOffset = 0x18u;",
+"static const uint32_t kThorUfsAhitOffset = 0x1cu;"
+],
+[
+"0x618, 0x7f0, 0x800, 0x804};",
+"0x618, 0x7f0, 0x800, 0x804, 0x28};"
+],
+[
+"if (kThorUfsWbisCbRegs[i] == offset) return 1;",
+"if ((kThorUfsWbisCbRegs[i] & 0xfff) == (offset & 0xfff)) return 1;"
+],
+[
+"return (smr & 0x80000000u) && (((smr ^ sid) & 0xffffu & ~mask) == 0);",
+"return (((smr ^ sid) & 0xffffu & ~mask) == 0);"
+],
+[
+"return (smr & 0x80000000u) && (((smr ^ sid) & 0xffffu & ~mask) == 0);",
+"return (smr & 0x80000000u) && (((smr ^ sid) & 0xffffu) == 0);"
+],
+[
+"if (thor_ufs_sid_hits(smr[i], 0x1c00u) || thor_ufs_sid_hits(smr[i], 0x1c02u)) return 0;   // a display bank",
+""
+],
+[
+"if (!thor_ufs_sid_hits(smr[i], ufsSid)) return 0;                                         // another stream shares it",
+""
+],
+[
+"if (type != 0u || cb != bank) continue;",
+"if (cb != bank) continue;"
+],
+[
+"if (bank > 127u) return 0;",
+"if (bank > 128u) return 0;"
+],
+[
+"if (!(smr[i] & 0x80000000u)) continue;",
+""
+],
+[
+"TUG_PROBED,         // gUfsCoherentProbed",
+"TUG_PROBED, TUG_SPARE,   // gUfsCoherentProbed"
+],
+[
+"const uint64_t offset = (blocks / 2u) & ~(uint64_t) 255u;",
+"const uint64_t offset = (blocks / 2u);"
+],
+[
+"if (blocks < 2u * kThorBenchBlocks) return 0;",
+"if (blocks < kThorBenchBlocks) return 0;"
+],
+[
+"if (first < userdataFirst || first + kThorBenchBlocks - 1u > userdataLast) return 0;",
+"if (first < userdataFirst || first + kThorBenchBlocks > userdataLast) return 0;"
+],
+[
+"if (first < userdataFirst || first + kThorBenchBlocks - 1u > userdataLast) return 0;",
+"if (first < userdataFirst) return 0;"
+],
+[
+"if ((windowOffset | windowSize) & 4095u) return 0;",
+"if (windowOffset & 4095u) return 0;"
+],
+[
+"static const uint64_t kThorBenchBlocks = 65536u;",
+"static const uint64_t kThorBenchBlocks = 32768u;"
+],
+[
+"const uint64_t first = userdataFirst + at + offset;",
+"const uint64_t first = userdataFirst + offset;"
+],
+[
+"const uint64_t offset = (blocks / 2u) & ~(uint64_t) 255u;",
+"const uint64_t offset = (blocks - kThorBenchBlocks / 2u) & ~(uint64_t) 255u;"
+],
+[
+"{4u, 1u << 20, 256u}",
+"{4u, 1u << 20, 128u}"
+],
+[
+"{4u, 256u << 10, 64u}",
+"{2u, 256u << 10, 64u}"
+],
+[
+"{4u, 64u << 10, 16u}}",
+"{4u, 256u << 10, 64u}}"
+],
+[
+"if (tier >= kThorBenchTiers) return 0;",
+"if (tier >= 3u) return 0;"
+],
+[
+"{1u, 4u << 20, 256u}",
+"{1u, 4u << 20, 255u}"
+]
+]

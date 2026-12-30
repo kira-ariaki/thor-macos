@@ -1,0 +1,36 @@
+kfix=1 (default 0, off): hw.cpufrequency, _min, _max and the old CPU_FREQ answer ENOENT, as the release arm64 kernel does.
+
+This development kernel answered 0 there, and installers that read it refuse the machine (reported for the OPPO port, its PR 66).
+Same idea as board/opd2515/patches/xnu/0042 of the OPPO port, behind an argument.
+Licence: APSL-2.0, as the xnu files it changes.
+kfix is one number for the patches thor-kfix-1 to -5; every level includes the lower ones. No level touches hardware.
+
+diff --git a/bsd/kern/kern_mib.c b/bsd/kern/kern_mib.c
+index e67ea79..ed6a770 100644
+--- a/bsd/kern/kern_mib.c
++++ b/bsd/kern/kern_mib.c
+@@ -857,6 +857,10 @@ sysctl_cpu_frequency
+ {
+ 
+ #if DEBUG || DEVELOPMENT || !defined(__arm64__)
++	extern uint32_t thor_kfix;      /* vm_fault.c */
++	if (thor_kfix >= 1) {
++		return ENOENT;  /* as the release arm64 kernel answers */
++	}
+ 	switch (arg2) {
+ 	case HW_LOCAL_FREQUENCY:
+ 		return SYSCTL_RETURN(req, gPEClockFrequencyInfo.cpu_frequency_hz);
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+index d1e0819..0946e91 100644
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -145,6 +145,9 @@ int vm_protect_privileged_from_untrusted = 1;
+  * filesystem, or storage layers, which will have better information about how
+  * much concurrency the backing store can reasonably support.
+  */
++/* kfix=<level>, default 0 (off): stability fixes, each level adds one (patches thor-kfix-1 to -5). */
++TUNABLE(uint32_t, thor_kfix, "kfix", 0);
++
+ TUNABLE(uint16_t, vm_object_pagein_throttle, "vm_object_pagein_throttle", 16);
+ 
+ /*

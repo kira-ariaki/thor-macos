@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+// AYN Thor (QCS8550), the hardware description UniXNU turns into the ADT. Values checked against the tree OpenABL v1.2 hands
+// over (hw/thor/thor-openabl.dts): CPUs :64-258 (same A510 x3, A715 x2, A710 x2, X3 layout and MPIDRs as sm8550.dtsi), GIC v3
+// 0x17100000/0x17180000 :5707-5716, timer PPIs :8098-8100, UFS 0x1d84000 :2549 and its PHY 0x1d80000 :2532, splash_region :1002.
+// T68: the wlan node is exported for the Wi-Fi levels thor-wcn=6 and up; the bluetooth node for tbt=3 (BluetoothProbe.cpp).
+/ {
+    model = "AYN Thor (UniXNU)";
+    compatible = "ayn,thor", "qcom,sm8550";
+
+    // As dts/sheng.dts: the radio is in the ADT before launchd evaluates the wireless daemon's device-tree condition. WifiProbe owns the
+    // PCIe resources and fills local-mac-address at runtime.
+    wlan {
+        compatible = "qcom,wcn7850";
+        unixnu,adt-name = "wlan";
+        status = "okay";
+    };
+
+    // UART14 (serial@898000), 3200000 baud: thor-live.dts :1465-1490. BluetoothProbe.cpp fills local-mac-address at runtime.
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        transport-speed = <3200000>;
+        status = "okay";
+    };
+
+    // OpenABL's /memory is a placeholder (memory@a0000000, size 0). As on S9U, one nominal DRAM range: the ADT needs exactly one
+    // (devicetree.py:302-307) equal to payload.dram_size; DarwinBoot takes the real window from the EFI memory map.
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0x80000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        // The GOP framebuffer (R01: 0xB8000000, 1080x1920x4) lies here; without the node OpenABL turns the panel off.
+        splash_region: framebuffer@b8000000 {
+            label = "cont_splash_region";
+            reg = <0 0xb8000000 0 0x2b00000>;
+            no-map;
+        };
+    };
+
+    timer {
+        compatible = "arm,armv8-timer";
+        interrupts = <1 13 8 0>, <1 14 8 0>, <1 11 8 0>, <1 10 8 0>;
+    };
+};
+
+// As on S9U: the A510 cores are the E cluster, the rest the P cluster. cpu6 (MPIDR 0x600, an A710) is DarwinBoot's watchdog core
+// (R03: CPU_ON 0x600 and SYSTEM_RESET from it work under OpenABL), so macOS does not start it (cpus=7).
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "P"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; status = "disabled"; };
+&cpu7 { unixnu,cluster-type = "P"; };
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };
+// GPU, GMU and the GPU SMMU stay disabled (sm8550.dtsi default): no GPU in round 1.

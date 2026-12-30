@@ -1,0 +1,69 @@
+diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
+--- a/bsd/vfs/vfs_subr.c
++++ b/bsd/vfs/vfs_subr.c
+@@ -4267,6 +4267,16 @@ restart:
+ 	return error;
+ }
+ 
++/*
++ * s9u power3b: unmount counters for the halt record. Memory only: NativeUfs.cpp s9u_halt_mark copies the 9 bytes to SDAM
++ * 0x7F75..0x7F7D at the first halt / restart mark (PE_halt_restart, after both passes). [0..2] pass 1 read-only skipped,
++ * dounmount calls, errors; [3] flags 01/02 pass 1 start/end, 04/08 pass 0 start/end, 10 Data dounmount called; [4..6] pass 0
++ * as [0..2]; [7] last Data dounmount error; [8] pass 1 system skips.
++ */
++extern volatile uint8_t s9u_unmount_count[9];   /* read by NativeUfs.cpp (weak) */
++volatile uint8_t s9u_unmount_count[9] = { 0 };   /* a definition, not a common symbol */
++#define S9U_UMC_INC(i) do { if (s9u_unmount_count[(i)] != 0xff) s9u_unmount_count[(i)]++; } while (0)
++
+ struct unmount_info {
+ 	int     u_errs; // Total failed unmounts
+ 	int     u_busy; // EBUSY failed unmounts
+@@ -4289,6 +4299,7 @@ unmount_callback(mount_t mp, void *arg)
+ 	if (uip->u_only_non_system
+ 	    && ((mp->mnt_flag & MNT_ROOTFS) || (mp->mnt_kern_flag & MNTK_SYSTEM))) { //MNTK_BACKS_ROOT
+ 		printf("unmount(%d) %s skipped\n", uip->u_only_non_system, mntname);
++		S9U_UMC_INC(8);
+ 		mount_iterdrop(mp);     // VFS_ITERATE_CB_DROPREF
+ 	} else if (mp->mnt_flag & MNT_RDONLY) {
+ 		/*
+@@ -4302,6 +4313,7 @@ unmount_callback(mount_t mp, void *arg)
+ 		 * OS volume under the SystemOS union releases a parent vnode that is already dead (vnode_rele_ext: usecount -ve).
+ 		 */
+ 		printf("unmount(%d) %s skipped (read-only, s9u)\n", uip->u_only_non_system, mntname);
++		S9U_UMC_INC(uip->u_only_non_system ? 0 : 4);
+ 		mount_iterdrop(mp);     // VFS_ITERATE_CB_DROPREF
+ 	} else {
+ 		printf("unmount(%d) %s\n", uip->u_only_non_system, mntname);
+@@ -4309,7 +4321,13 @@ unmount_callback(mount_t mp, void *arg)
+ 		mount_ref(mp, 0);
+ 		mount_iterdrop(mp);     // VFS_ITERATE_CB_DROPREF
+ 		error = dounmount(mp, MNT_FORCE, 1, vfs_context_current());
++		S9U_UMC_INC(uip->u_only_non_system ? 1 : 5);
++		if (!strcmp(mntname, "/System/Volumes/Data")) {
++			s9u_unmount_count[3] |= 0x10;
++			s9u_unmount_count[7] = (uint8_t)(error > 0xff ? 0xff : error);
++		}
+ 		if (error) {
++			S9U_UMC_INC(uip->u_only_non_system ? 2 : 6);
+ 			uip->u_errs++;
+ 			printf("Unmount of %s failed (%d)\n", mntname ? mntname:"?", error);
+ 			if (error == EBUSY) {
+@@ -4341,6 +4359,7 @@ vfs_unmountall(int only_non_system)
+ 	OSMemoryBarrier();
+ 	vfs_unmountall_started = 1;
+ 	printf("vfs_unmountall(%ssystem) start\n", only_non_system ? "non" : "");
++	s9u_unmount_count[3] |= only_non_system ? 0x01 : 0x04;
+ 
+ retry:
+ 	ui.u_errs = ui.u_busy = ui.u_count = 0;
+@@ -4365,6 +4384,10 @@ retry:
+ 
+ out:
+ 	printf("vfs_unmountall(%ssystem) end\n", only_non_system ? "non" : "");
++	s9u_unmount_count[3] |= only_non_system ? 0x02 : 0x08;
++	printf("s9u umc v1 %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", s9u_unmount_count[0], s9u_unmount_count[1],
++	    s9u_unmount_count[2], s9u_unmount_count[3], s9u_unmount_count[4], s9u_unmount_count[5], s9u_unmount_count[6],
++	    s9u_unmount_count[7], s9u_unmount_count[8]);
+ 
+ 	/*
+ 	 * reboot_kernel() calls us twice; once to deal with non-system

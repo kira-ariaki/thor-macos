@@ -1,0 +1,503 @@
+Thor: memory above the window. /chosen/darwinboot-memory-above = (base, size, level) names one range past the window's end;
+the loader's free runs in it become a third group. Level 1 reports them only. Level 2 also maps them, writes a pattern and
+compares it with memory every minute for ten minutes. Level 3 compares once after a minute, then gives the pages to the VM.
+Any difference keeps the whole range out. Page lookup by number, the pmap index and the aperture learn the group. Applies
+after thor-outside-high-group.patch. No property: as before.
+
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -586,6 +586,10 @@
+ SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_outside_high_first_phys = ~(pmap_paddr_t) 0;
+ SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_outside_high_last_phys = (pmap_paddr_t) 0;
+ SECURITY_READ_ONLY_LATE(unsigned int)   vm_outside_high_first_index = UINT_MAX;
++/* The memory above the span, likewise. */
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_above_first_phys = ~(pmap_paddr_t) 0;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)   vm_above_last_phys = (pmap_paddr_t) 0;
++SECURITY_READ_ONLY_LATE(unsigned int)   vm_above_first_index = UINT_MAX;
+ 
+ SECURITY_READ_ONLY_LATE(boolean_t)      pmap_initialized = FALSE;       /* Has pmap_init completed? */
+ 
+@@ -2970,7 +2974,8 @@
+ 	 */
+ 	/* A page's offset in the object is its index in the per-page tables: the span's pages, then those outside it. */
+ 	const pmap_paddr_t outside_high_size = (vm_outside_high_last_phys != 0) ? (vm_outside_high_last_phys - vm_outside_high_first_phys) : 0;
+-	_vm_object_allocate(mem_size + (vm_outside_last_phys - vm_outside_first_phys) + outside_high_size, pmap_object, VM_MAP_SERIAL_SPECIAL);
++	const pmap_paddr_t above_size = (vm_above_last_phys != 0) ? (vm_above_last_phys - vm_above_first_phys) : 0;
++	_vm_object_allocate(mem_size + (vm_outside_last_phys - vm_outside_first_phys) + outside_high_size + above_size, pmap_object, VM_MAP_SERIAL_SPECIAL);
+ 	pmap_object->copy_strategy = MEMORY_OBJECT_COPY_NONE;
+ 
+ 	/*
+@@ -7967,6 +7972,12 @@
+ pmap_has_managed_page(ppnum_t first, ppnum_t last)
+ {
+ 	if (ptoa(first) >= vm_last_phys) {
++		/* Above the span likewise. */
++		for (pmap_paddr_t pa = MAX(ptoa(first), vm_above_first_phys); pa <= ptoa(last) && pa < vm_above_last_phys; pa += PAGE_SIZE) {
++			if (pa_valid(pa)) {
++				return TRUE;
++			}
++		}
+ 		return FALSE;
+ 	}
+ 	if (ptoa(last) < vm_first_phys) {
+--- a/osfmk/arm/pmap/pmap_data.c
++++ b/osfmk/arm/pmap/pmap_data.c
+@@ -637,8 +637,10 @@
+ 	/* Number of VM pages that span all of kernel-managed memory, then those of the memory outside the span. */
+ 	extern pmap_paddr_t arm_vm_outside_base, arm_vm_outside_end;
+ 	extern pmap_paddr_t arm_vm_outside_high_base, arm_vm_outside_high_end;
++	extern pmap_paddr_t arm_vm_above_base, arm_vm_above_end;
+ 	const unsigned int outside_low_pages = (unsigned int)atop(arm_vm_outside_end - arm_vm_outside_base);
+-	const unsigned int outside_pages = outside_low_pages + (unsigned int)atop(arm_vm_outside_high_end - arm_vm_outside_high_base);
++	const unsigned int outside_below_pages = outside_low_pages + (unsigned int)atop(arm_vm_outside_high_end - arm_vm_outside_high_base);
++	const unsigned int outside_pages = outside_below_pages + (unsigned int)atop(arm_vm_above_end - arm_vm_above_base);
+ 	unsigned int npages = (unsigned int)atop(mem_size) + outside_pages;
+ 	const vm_size_t outside_valid_size = ((outside_pages + 63) / 64) * sizeof(uint64_t);
+ 
+@@ -684,6 +686,11 @@
+ 			vm_outside_high_last_phys = arm_vm_outside_high_end;
+ 			vm_outside_high_first_index = vm_outside_first_index + outside_low_pages;
+ 		}
++		if (arm_vm_above_end != 0) {
++			vm_above_first_phys = arm_vm_above_base;
++			vm_above_last_phys = arm_vm_above_end;
++			vm_above_first_index = vm_outside_first_index + outside_below_pages;
++		}
+ 	}
+ 	avail_start = PMAP_ALIGN(avail_start + outside_valid_size, __alignof(pmap_io_range_t));
+ 
+--- a/osfmk/arm/pmap/pmap_data.h
++++ b/osfmk/arm/pmap/pmap_data.h
+@@ -79,13 +79,19 @@
+  */
+ extern pmap_paddr_t vm_outside_high_first_phys, vm_outside_high_last_phys;
+ extern unsigned int vm_outside_high_first_index;
++/**
++ * The memory above the span (arm_vm_init.c, arm_vm_above_base), past vm_last_phys.
++ * Its bits and entries follow the other groups'; the same defaults without one.
++ */
++extern pmap_paddr_t vm_above_first_phys, vm_above_last_phys;
++extern unsigned int vm_above_first_index;
+ 
+ /**
+- * The bit of a page in vm_outside_valid, for both groups.
++ * The bit of a page in vm_outside_valid, for all groups.
+  *
+  * @param pa   The physical address.
+  * @param page The bit's number.
+- * @return false when the address lies in neither group.
++ * @return false when the address lies in no group.
+  */
+ static inline bool
+ pa_outside_page(pmap_paddr_t pa, unsigned int *page)
+@@ -99,6 +105,10 @@
+ 		    (unsigned int)atop(pa - vm_outside_high_first_phys);
+ 		return true;
+ 	}
++	if ((pa >= vm_above_first_phys) && (pa < vm_above_last_phys)) {
++		*page = (vm_above_first_index - vm_outside_first_index) + (unsigned int)atop(pa - vm_above_first_phys);
++		return true;
++	}
+ 	return false;
+ }
+ 
+@@ -114,7 +124,7 @@
+ static inline bool
+ pa_valid(pmap_paddr_t pa)
+ {
+-	if (__probable(pa >= vm_first_phys)) {
++	if (__probable((pa >= vm_first_phys) && (pa < vm_above_first_phys))) {
+ 		return pa < vm_last_phys;
+ 	}
+ 	unsigned int page;
+@@ -146,6 +156,9 @@
+ pa_index(pmap_paddr_t pa)
+ {
+ 	if (__probable(pa >= vm_first_phys)) {
++		if (__improbable(pa >= vm_above_first_phys)) {
++			return vm_above_first_index + (unsigned int)atop(pa - vm_above_first_phys);
++		}
+ 		return (unsigned int)atop(pa - vm_first_phys);
+ 	}
+ 	if (pa >= vm_outside_high_first_phys) {
+@@ -165,6 +178,9 @@
+ 	if (__probable(pai < vm_outside_first_index)) {
+ 		return vm_first_phys + ((pmap_paddr_t)pai << PAGE_SHIFT);
+ 	}
++	if (pai >= vm_above_first_index) {
++		return vm_above_first_phys + ((pmap_paddr_t)(pai - vm_above_first_index) << PAGE_SHIFT);
++	}
+ 	if (pai >= vm_outside_high_first_index) {
+ 		return vm_outside_high_first_phys + ((pmap_paddr_t)(pai - vm_outside_high_first_index) << PAGE_SHIFT);
+ 	}
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -411,6 +411,20 @@
+ /* The named range while its runs are added: a kept entry that covers all of it is released, any other holds. */
+ SECURITY_READ_ONLY_LATE(static uint64_t)                arm_vm_outside_release_from;
+ SECURITY_READ_ONLY_LATE(static uint64_t)                arm_vm_outside_release_to;
++/*
++ * Memory above the span: /chosen/darwinboot-memory-above = (base, size, level), three 64-bit values, names one range
++ * past the span's end. The loader's free runs inside it, cut to it, less the kept ranges, go into a table of their own;
++ * arm_vm_outside_range does not list them. Level 1 only fills the table for the report. From level 2 on the group also
++ * gets page entries and aperture addresses behind the other groups' and ml_above_memory_thread checks it; level 3
++ * gives the pages to the VM after the check. Without the property all of this stays 0.
++ */
++#define ARM_VM_ABOVE_LEVEL_MAX 3
++SECURITY_READ_ONLY_LATE(uint32_t)                       arm_vm_above_level;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_above_base;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_above_end;
++SECURITY_READ_ONLY_LATE(uint64_t)                       arm_vm_above_named[2];
++SECURITY_READ_ONLY_LATE(static arm_vm_excluded_range_t) arm_vm_above_table[ARM_VM_OUTSIDE_RANGES];
++SECURITY_READ_ONLY_LATE(static unsigned int)            arm_vm_above_count;
+ 
+ /*
+  * Bounds of the kernelcache; used for accounting.
+@@ -779,6 +793,78 @@
+ 	arm_vm_outside_high_end = high;
+ }
+ 
++/*
++ * The range above the span, after the other groups are settled. A malformed property, a range that is not in twig
++ * steps, touches the span, is larger than 2 GiB or leaves 36 bits, or a full table: nothing is taken from it.
++ */
++static void
++arm_vm_above_init(void)
++{
++	DTEntry chosen;
++	const uint8_t *range, *pairs, *reserved = NULL;
++	unsigned int range_size, pairs_size, reserved_size = 0;
++	const unsigned int first = arm_vm_outside_count;
++	uint32_t wanted = 1;
++	uint64_t from, to, level, base, end;
++
++	PE_parse_boot_argn("memory-outside", &wanted, sizeof(wanted));
++	if (!wanted || SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-above", (void const **)&range, &range_size) != kSuccess ||
++	    range_size != 3 * sizeof(uint64_t) || !arm_vm_outside_pair(range, range_size, 0, &from, &to) ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-outside", (void const **)&pairs, &pairs_size) != kSuccess) {
++		return;
++	}
++	memcpy(&level, range + 2 * sizeof(uint64_t), sizeof(level));
++	if (level == 0 || level > ARM_VM_ABOVE_LEVEL_MAX || to <= from || ((from | to) & ARM_TT_TWIG_OFFMASK) != 0 ||
++	    from <= gPhysBase + real_phys_size || to - from > ((uint64_t)2 << 30) || to > (1ULL << 36)) {
++		return;
++	}
++	if (SecureDTGetProperty(chosen, "darwinboot-memory-outside-kept", (void const **)&reserved, &reserved_size) != kSuccess) {
++		reserved = NULL;
++		reserved_size = 0;
++	}
++	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
++		if (end <= base || end <= from || base >= to) {
++			continue;
++		}
++		arm_vm_outside_add(MAX(base, from), MIN(end, to), reserved, reserved_size, 0);
++	}
++	/* The other groups' table was the workplace only: the runs move to their own. */
++	const bool full = arm_vm_outside_count >= ARM_VM_OUTSIDE_RANGES;
++	const unsigned int found = arm_vm_outside_count - first;
++	for (unsigned int i = 0; i < found; i++) {
++		arm_vm_above_table[i] = arm_vm_outside_table[first + i];
++		arm_vm_outside_table[first + i].base = 0;
++		arm_vm_outside_table[first + i].end = 0;
++	}
++	arm_vm_outside_count = first;
++	if (full) {
++		return;
++	}
++	arm_vm_above_level = (uint32_t)level;
++	arm_vm_above_named[0] = from;
++	arm_vm_above_named[1] = to;
++	arm_vm_above_count = found;
++	/* A first group is needed, as for the second: its base and end mark memory outside as present everywhere else. */
++	if (level < 2 || found == 0 || arm_vm_outside_end == 0) {
++		return;
++	}
++	arm_vm_above_base = from;
++	arm_vm_above_end = to;
++}
++
++/* The runs above the span; false past the last. */
++bool
++arm_vm_above_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end)
++{
++	if (index >= arm_vm_above_count) {
++		return false;
++	}
++	*base = arm_vm_above_table[index].base;
++	*end = arm_vm_above_table[index].end;
++	return true;
++}
++
+ /* The runs of memory outside the span, in the order the loader listed them; false past the last. */
+ bool
+ arm_vm_outside_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end)
+@@ -2095,6 +2181,17 @@
+ 		temp_ptov_table[ptov_index].len = arm_vm_outside_high_end - arm_vm_outside_high_base;
+ 		++ptov_index;
+ 	}
++	if (arm_vm_above_end != 0) {
++		/* The memory above the span, at the addresses behind both. */
++		if (__improbable(ptov_index >= PTOV_TABLE_SIZE)) {
++			panic("%s: PTOV table limit exceeded by the memory above the span", __func__);
++		}
++		temp_ptov_table[ptov_index].pa = arm_vm_above_base;
++		temp_ptov_table[ptov_index].va = arm_vm_outside_va + (arm_vm_outside_end - arm_vm_outside_base) +
++		    (arm_vm_outside_high_end - arm_vm_outside_high_base);
++		temp_ptov_table[ptov_index].len = arm_vm_above_end - arm_vm_above_base;
++		++ptov_index;
++	}
+ 
+ 	// Sort in descending order of segment length.  LUT traversal is linear, so largest (most likely used)
+ 	// segments should be placed earliest in the table to optimize lookup performance.
+@@ -2345,6 +2442,7 @@
+ 	physmap_end = physmap_base + real_phys_size + (PTOV_TABLE_SIZE * ARM_TT_TWIG_SIZE);
+ 	arm_vm_outside_init();
+ 	arm_vm_outside_high_init();
++	arm_vm_above_init();
+ 	if (arm_vm_outside_end != 0) {
+ 		/*
+ 		 * The aperture's addresses for the memory outside the span: below the static region, 4 GiB and the
+@@ -2353,7 +2451,7 @@
+ 		 * so align to 32 MiB twig boundaries instead.
+ 		 */
+ 		const vm_map_size_t length = (arm_vm_outside_end - arm_vm_outside_base) +
+-		    (arm_vm_outside_high_end - arm_vm_outside_high_base);
++		    (arm_vm_outside_high_end - arm_vm_outside_high_base) + (arm_vm_above_end - arm_vm_above_base);
+ #if __ARM_16K_PG__
+ 		const vm_map_address_t under = (gVirtBase & ~((vm_map_address_t)ARM_TT_TWIG_OFFMASK)) - ((vm_map_address_t)4 << 30);
+ 		arm_vm_outside_va = under - ROUND_TWIG(length);
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2380,6 +2380,175 @@
+ STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, ml_adopt_outside_memory);
+ 
+ /*
++ * The memory above the span (arm_vm_init.c, arm_vm_above_base), from level 2 on. A device the firmware left running
++ * could still write there, so the pages are not used before a check: a pattern made of each address is written and
++ * cleaned to memory, and after a minute every byte is read back from memory. One difference, or one refused load, and
++ * none of the range is used. Level 2 repeats the comparison for ten minutes and never uses the pages. Level 3 compares
++ * once, then gives them to the VM; it also needs a GPU driver whose page map reaches above the span
++ * (native_adreno_owned_above), because the driver would take such a page of its own for somebody else's.
++ * A thread of its own does this: the boot does not wait for it. BootLog.c reports these values.
++ */
++enum {
++	ML_ABOVE_NONE = 0, ML_ABOVE_WRITING = 1, ML_ABOVE_WAITING = 2, ML_ABOVE_CLEAN = 3, ML_ABOVE_ADOPTED = 4,
++	ML_ABOVE_DIFFERS = 5, ML_ABOVE_REFUSED = 6, ML_ABOVE_NO_GPU = 7,
++};
++#define ML_ABOVE_WAIT_SECONDS 60
++#define ML_ABOVE_ROUNDS       10
++uint32_t ml_above_memory_state;
++uint32_t ml_above_memory_pages;         /* pages with the pattern */
++uint32_t ml_above_memory_adopted;
++uint32_t ml_above_memory_rounds;        /* comparisons finished */
++uint32_t ml_above_memory_bad;           /* pages that differed, all comparisons */
++uint32_t ml_above_memory_ms[2];         /* writing, the longest comparison */
++uint64_t ml_above_memory_first[3];      /* the first difference: address, value found, value written */
++
++extern bool arm_vm_above_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end);
++extern pmap_paddr_t arm_vm_above_base, arm_vm_above_end;
++extern uint32_t arm_vm_above_level;
++extern volatile uint32_t native_adreno_owned_above __attribute__((weak_import));
++
++static uint64_t
++ml_above_pattern(pmap_paddr_t pa)
++{
++	return ((uint64_t)pa ^ 0x5a17c3d2e1b49687ULL) * 0x9e3779b97f4a7c15ULL;
++}
++
++static uint32_t
++ml_above_ms_since(uint64_t start)
++{
++	uint64_t ns;
++
++	absolutetime_to_nanoseconds(mach_absolute_time() - start, &ns);
++	return (uint32_t)(ns / NSEC_PER_MSEC);
++}
++
++/* Map and fill every page. false: a page could not be had. */
++static bool
++ml_above_write(void)
++{
++	pmap_paddr_t base, end;
++
++	for (unsigned int i = 0; arm_vm_above_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			if (pmap_adopt_outside_page((ppnum_t)atop(pa)) != KERN_SUCCESS) {
++				ml_above_memory_first[0] = pa;
++				return false;
++			}
++			const vm_offset_t va = phystokv(pa);
++			volatile uint64_t *words = (volatile uint64_t *)va;
++			for (unsigned int w = 0; w < PAGE_SIZE / sizeof(uint64_t); w++) {
++				words[w] = ml_above_pattern(pa + w * sizeof(uint64_t));
++			}
++			FlushPoC_DcacheRegion(va, PAGE_SIZE);
++			ml_above_memory_pages++;
++		}
++	}
++	return ml_above_memory_pages != 0;
++}
++
++/* Compare every page with memory, not with the cache: the lines are clean, so the flush only drops them. */
++static void
++ml_above_compare(void)
++{
++	pmap_paddr_t base, end;
++
++	for (unsigned int i = 0; arm_vm_above_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			const vm_offset_t va = phystokv(pa);
++			const volatile uint64_t *words = (const volatile uint64_t *)va;
++
++			FlushPoC_DcacheRegion(va, PAGE_SIZE);
++			for (unsigned int w = 0; w < PAGE_SIZE / sizeof(uint64_t); w++) {
++				const uint64_t want = ml_above_pattern(pa + w * sizeof(uint64_t));
++				const uint64_t got = words[w];
++
++				if (__improbable(got != want)) {
++					if (ml_above_memory_bad++ == 0) {
++						ml_above_memory_first[0] = pa + w * sizeof(uint64_t);
++						ml_above_memory_first[1] = got;
++						ml_above_memory_first[2] = want;
++					}
++					break;
++				}
++			}
++		}
++	}
++	ml_above_memory_rounds++;
++}
++
++static void
++ml_above_adopt(void)
++{
++	pmap_paddr_t base, end;
++
++	for (unsigned int i = 0; arm_vm_above_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			vm_page_create_canonical((ppnum_t)atop(pa));
++			ml_above_memory_adopted++;
++		}
++	}
++	const uint64_t bytes = ptoa_64(ml_above_memory_adopted);
++	max_mem += bytes;
++	max_mem_actual += bytes;
++	mem_actual += bytes;
++	sane_size += bytes;
++	machine_info.max_mem += bytes;
++}
++
++static void
++ml_above_memory_thread(void *parameter __unused, wait_result_t result __unused)
++{
++	const uint32_t rounds = (arm_vm_above_level >= 3) ? 1 : ML_ABOVE_ROUNDS;
++	uint64_t start = mach_absolute_time();
++
++	ml_above_memory_state = ML_ABOVE_WRITING;
++	if (!ml_above_write()) {
++		ml_above_memory_state = ML_ABOVE_REFUSED;
++		return;
++	}
++	ml_above_memory_ms[0] = ml_above_ms_since(start);
++	ml_above_memory_state = ML_ABOVE_WAITING;
++	for (uint32_t i = 0; i < rounds; i++) {
++		assert_wait_timeout((event_t)&ml_above_memory_state, THREAD_UNINT, ML_ABOVE_WAIT_SECONDS, NSEC_PER_SEC);
++		thread_block(THREAD_CONTINUE_NULL);
++		start = mach_absolute_time();
++		ml_above_compare();
++		ml_above_memory_ms[1] = MAX(ml_above_memory_ms[1], ml_above_ms_since(start));
++		if (ml_above_memory_bad != 0) {
++			ml_above_memory_state = ML_ABOVE_DIFFERS;
++			return;
++		}
++	}
++	if (arm_vm_above_level < 3) {
++		ml_above_memory_state = ML_ABOVE_CLEAN;
++		return;
++	}
++	/* Absent, or the zero the build puts in for a component that does not define it (BootLogDefaults.c). */
++	if (&native_adreno_owned_above == NULL || native_adreno_owned_above == 0) {
++		ml_above_memory_state = ML_ABOVE_NO_GPU;
++		return;
++	}
++	ml_above_adopt();
++	ml_above_memory_state = ML_ABOVE_ADOPTED;
++}
++
++__startup_func
++static void
++ml_above_memory_start(void)
++{
++	thread_t thread;
++
++	/* Level 1, no property, or no run: no base, nothing is mapped, read or written. */
++	if (arm_vm_above_end == 0) {
++		return;
++	}
++	if (kernel_thread_start(ml_above_memory_thread, NULL, &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	}
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, ml_above_memory_start);
++
++/*
+  *	Routine:        ml_static_mfree
+  *	Function:
+  */
+--- a/osfmk/vm/vm_resident.c
++++ b/osfmk/vm/vm_resident.c
+@@ -2978,12 +2978,27 @@
+ 	return node->vmpr_array + vm_page_radix_key(level, index);
+ }
+ 
++/*
++ * The tree also holds the pages above the page array (arm_vm_init.c, arm_vm_above_base). The number of indexes it
++ * covers: up to the array, or up to the end of that memory when there is some.
++ */
++extern uint64_t arm_vm_above_base, arm_vm_above_end;
++
++static uint32_t
++vm_pages_radix_indexes(void)
++{
++	if (__improbable(arm_vm_above_end != 0)) {
++		return (ppnum_t)atop(arm_vm_above_end) - pmap_first_pnum;
++	}
++	return vm_pages_first_pnum - pmap_first_pnum;
++}
++
+ __startup_func
+ __attribute__((noinline))
+ static vm_page_radix_node_t
+ vm_pages_radix_init_root(uint32_t *levelp)
+ {
+-	uint32_t max_index = vm_pages_first_pnum - pmap_first_pnum - 1;
++	uint32_t max_index = vm_pages_radix_indexes() - 1;
+ 	vm_page_radix_node_t root;
+ 	uint32_t level;
+ 	vm_size_t size;
+@@ -3054,7 +3069,7 @@
+ vm_page_t
+ vm_pages_radix_next(uint32_t *cursor, ppnum_t *pnum)
+ {
+-	const uint32_t max_index = vm_pages_first_pnum - pmap_first_pnum;
++	const uint32_t max_index = vm_pages_radix_indexes();
+ 	vm_page_radix_node_t node;
+ 	uint32_t level, index;
+ 
+@@ -3187,10 +3202,11 @@
+ 		 * We could receive requests for pages which are beyond the xnu's managed space. (eg: ECC errors)
+ 		 * These need to be handled gracefully, so we return VM_PAGE_NULL here.
+ 		 */
+-		return VM_PAGE_NULL;
+-	}
+-
+-	if (__probable(pnum >= vm_pages_first_pnum)) {
++		if (pnum < atop(arm_vm_above_base) || pnum >= atop(arm_vm_above_end)) {
++			return VM_PAGE_NULL;
++		}
++		/* Memory above the array: in the tree, once it is adopted. */
++	} else if (__probable(pnum >= vm_pages_first_pnum)) {
+ 		return vm_page_get(pnum - vm_pages_first_pnum);
+ 	}
+ 

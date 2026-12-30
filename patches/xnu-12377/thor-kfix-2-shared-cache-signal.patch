@@ -1,0 +1,75 @@
+kfix=2 (default 0, off): a signal during a shared cache page-in no longer kills the program with SIGBUS.
+
+The 4 KiB part slide reads earlier parts of a 16 KiB slide page. If a signal interrupted that read, it was reported as a memory
+error. Go programs signal their own threads all the time (SIGURG). Interrupted and busy are now passed on, so the fault is retried.
+From GuangYiDing/UniXNU 67d8112 (NEORUAA), as a change on top of native-4k-shared-region-slide.patch and behind an argument.
+Licence: APSL-2.0, as the xnu files it changes.
+
+diff --git a/osfmk/vm/vm_shared_region_pager.c b/osfmk/vm/vm_shared_region_pager.c
+index deb22d6..7e6d6f7 100644
+--- a/osfmk/vm/vm_shared_region_pager.c
++++ b/osfmk/vm/vm_shared_region_pager.c
+@@ -481,6 +481,8 @@ shared_region_pager_data_initialize(
+ #if !defined(APPLE_ARM64_ARCH_FAMILY) && !__ARM_16K_PG__
+ #define SRP_PART_UNKNOWN 0xFFFEu
+ 
++extern uint32_t thor_kfix;      /* vm_fault.c */
++
+ /* One source page of the shared cache, copied out (a part of a 16 KiB slide page that comes before the one being paged in). */
+ static kern_return_t
+ shared_region_pager_peek(
+@@ -494,8 +496,16 @@ shared_region_pager_peek(
+ 	vm_prot_t prot;
+ 	kern_return_t error_code;
+ 	vm_fault_return_t vmfr;
++	struct vm_object_fault_info local_fault;
+ 
+ retry:
++	if (thor_kfix >= 2) {
++		/* vm_fault_page() moves the range along the shadow chain: every try starts from the caller's values. */
++		local_fault = *fault_info;
++		local_fault.lo_offset = backing_offset;
++		local_fault.hi_offset = backing_offset + PAGE_SIZE;
++		top_page = VM_PAGE_NULL;
++	}
+ 	vm_page_grab_prime();
+ 	vm_object_lock(object);
+ 	vm_object_paging_begin(object);
+@@ -503,7 +513,7 @@ retry:
+ 	prot = VM_PROT_READ;
+ 	page = VM_PAGE_NULL;
+ 	vmfr = vm_fault_page(object, backing_offset, VM_PROT_READ, FALSE, FALSE, &prot, &page, &top_page, NULL,
+-	    &error_code, FALSE, fault_info, NULL);
++	    &error_code, FALSE, thor_kfix >= 2 ? &local_fault : fault_info, NULL);
+ 	switch (vmfr) {
+ 	case VM_FAULT_SUCCESS:
+ 		break;
+@@ -513,11 +523,15 @@ retry:
+ 		if (vm_page_wait(fault_info->interruptible)) {
+ 			goto retry;
+ 		}
+-		return KERN_RESOURCE_SHORTAGE;
++		return thor_kfix >= 2 ? MACH_SEND_INTERRUPTED : KERN_RESOURCE_SHORTAGE;
+ 	case VM_FAULT_SUCCESS_NO_VM_PAGE:
+ 		vm_object_paging_end(object);
+ 		vm_object_unlock(object);
+ 		return KERN_MEMORY_ERROR;
++	case VM_FAULT_INTERRUPTED:
++		return thor_kfix >= 2 ? MACH_SEND_INTERRUPTED : KERN_MEMORY_ERROR;
++	case VM_FAULT_BUSY:
++		return thor_kfix >= 2 ? KERN_ALREADY_WAITING : KERN_MEMORY_ERROR;
+ 	default:
+ 		return KERN_MEMORY_ERROR;
+ 	}
+@@ -939,6 +953,11 @@ retry_src_fault:
+ 					top_page = VM_PAGE_NULL;
+ 				}
+ 				kr = shared_region_pager_slide_part(pager, dst_vaddr, offset_in_backing_object, slide_start_address, &fault_info);
++				if (thor_kfix >= 2 && (kr == MACH_SEND_INTERRUPTED || kr == KERN_ALREADY_WAITING)) {
++					/* A signal or a busy page is no bad page: the fault is taken again. */
++					retval = kr;
++					goto done;
++				}
+ 				if (kr != KERN_SUCCESS) {
+ 					if (panic_on_dyld_issue) {
+ 						panic("%s(): shared region 4 KiB part slide error %d", __func__, kr);

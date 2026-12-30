@@ -1,0 +1,914 @@
+diff --git a/include/nw_abi.h b/include/nw_abi.h
+index ff07da1..18410a3 100644
+--- a/include/nw_abi.h
++++ b/include/nw_abi.h
+@@ -34,6 +34,13 @@ struct nw_board {
+   void *(*map_phys)(uint64_t pa, size_t n);
+   unsigned diagnostics;                              /* nonzero: also ask the firmware for its receive statistics while frames arrive */
+   uint16_t pci_mrrs;                                 /* PCIe Max Read Request Size in bytes (0 = default 512; 128..4096) */
++  unsigned no_idle_ps;                               /* nonzero: tell the firmware not to use its idle power save */
++  unsigned tid_probe;                                /* 1: log transmit completions per TID; 2: also end the TID 0 transmit block ack session every 5 s;
++                                                        3: end it every 2 s for each TID that sent frames; 4: ask for a block ack window of 64 */
++  unsigned awdl_trial;                               /* 2: once, create and delete a second firmware vdev while en0 is connected */
++  unsigned fixes;                                    /* wfix: 0 none; 1 and up: a join without a BSSID prefers a good 5 GHz access point;
++                                                        2 and up: the boot step before the image at every firmware load; 3: reset a hung firmware */
++  unsigned tx_turn;                                  /* nonzero: at most this many frames per transmit turn, no immediate next turn */
+ };
+ struct nw_wifi_stats { uint32_t stage, scans, frames, beacons, bss_seen; int last_err; };
+ /* Cumulative buffer counters; snapshots do not reset live ownership counts. */
+diff --git a/src/nw_mainline.c b/src/nw_mainline.c
+index 1b8927a..a1a3374 100644
+--- a/src/nw_mainline.c
++++ b/src/nw_mainline.c
+@@ -8,6 +8,7 @@
+ #include "nw_events.h"
+ #include "nw_p2p_awdl.h"
+ #include "nw_awdl_bridge.h"
++#include "nw_vdev_trial.h"
+ 
+ #define UI_BSS_MAX 128
+ static spinlock_t boundary_lock;
+@@ -43,6 +44,11 @@ static u64 heard_at(unsigned long stamp) {
+   for (unsigned i = 0; i < wake_count && wakes[i].since <= stamp; i++) lead = wakes[i].lead;
+   return (u64)((s64)stamp + lead);
+ }
++unsigned nw_board_fixes(void);
++/* wfix=1: a network with one name on both bands is joined on 5 GHz when that signal is good (-72 dBm or better counts 25 dB more), the rule of
++ * the OPPO port's selectJoinBss. Off, the strongest signal wins. */
++static int join_score(const struct nw_bss_info *bss) {
++  return bss->signal_dbm + (nw_board_fixes() >= 1 && bss->freq_mhz >= 5000 && bss->signal_dbm >= -72 ? 25 : 0); }
+ struct ui_request { unsigned operation, frequency; u8 ssid[32], ssid_length, bssid[6], has_bssid; char password[64]; u8 password_length, enabled;
+                    u32 scan_frequencies[NW_WIFI_SCAN_FREQUENCIES_MAX]; u8 scan_frequency_count; };
+ static struct ui_request ui;
+@@ -116,9 +122,14 @@ static void apply_country_from_scan(struct net_device *dev) {
+     ath12k_nw_apply_country(hw, cc);
+   }
+ }
++unsigned nw_board_tx_turn(void);   /* nw_wifi.c: wifi-turn, 0 = unset */
++int nw_board_tid_probe(void);
++unsigned nw_board_awdl_trial(void);   /* nw_wifi.c: awdlt, 0 = unset */
++int nw_awdl_trial_run(const u8 *mac, u32 *vdev_id);
+ static void transmit(void);
+ static void transmit_run(struct work_struct *work) {
+-  (void)work; transmit(); nw_mainline_poll();
++  (void)work; transmit();
++  if (!nw_board_tx_turn()) nw_mainline_poll();   /* with wifi-turn the next platform poll takes the rest */
+ }
+ 
+ static void sync_p2p_coex_locked(void) {
+@@ -543,8 +554,8 @@ int nw_wifi_connect(const u8 *ssid, size_t length, const u8 *address, const char
+   for (unsigned i = 0; i < bss_count; i++) {
+     const struct nw_bss_info *bss = &bsses[i];
+     if (bss->ssid_len != length || memcmp(bss->ssid, ssid, length) ||
+-        (address && !ether_addr_equal(address, bss->bssid)) || bss->signal_dbm <= best_signal) continue;
+-    best_signal = bss->signal_dbm; ui.frequency = bss->freq_mhz;
++        (address && !ether_addr_equal(address, bss->bssid)) || join_score(bss) <= best_signal) continue;
++    best_signal = join_score(bss); ui.frequency = bss->freq_mhz;
+   }
+   if (password) { ui.password_length = password_length; memcpy(ui.password, password, password_length); }
+   clear_connection(NW_STA_AUTH); status.ssid_len = length; memcpy(status.ssid, ssid, length); epoch++;
+@@ -786,7 +797,8 @@ static void apply_tx_csum(struct sk_buff *packet, u32 csum_flags) {
+ static void transmit(void) {
+   u64 started = lx_now_ns();
+   unsigned sent_this_batch = 0;
+-  for (unsigned budget = 0; budget < 512; budget++) {
++  const unsigned turn = nw_board_tx_turn(), limit = turn ? turn : 512u;
++  for (unsigned budget = 0; budget < limit; budget++) {
+     struct tx_slot item = { 0 };
+     bool have = false, allowed = false;
+     lx_shared_spin_lock(&boundary_lock);
+@@ -827,7 +839,36 @@ static void transmit(void) {
+     lx_shared_spin_lock(&boundary_lock);
+     tx_batches++;
+     tx_batch_packets += sent_this_batch;
++    const unsigned left = tx_count;
+     lx_shared_spin_unlock(&boundary_lock);
++    /* With wifi-tid: how large the turns are, every 5 s. */
++    static unsigned turns, frames, peak, over16, full; static u64 report_at;
++    turns++; frames += sent_this_batch;
++    if (sent_this_batch > peak) peak = sent_this_batch;
++    over16 += sent_this_batch > 16u; full += sent_this_batch == limit && left;
++    if (started >= report_at) {
++      if (nw_board_tid_probe()) lx_log(6, "wifi: txturn limit %u turns %u frames %u peak %u over16 %u full %u", limit, turns, frames, peak, over16, full);
++      report_at = started + 5000000000ULL; turns = frames = peak = over16 = full = 0; }
++  }
++}
++static struct nw_vdev_trial vdev_trial;   /* once per boot, so not cleared by nw_mainline_init */
++static void awdl_trial_step(void) {
++  if (nw_board_awdl_trial() != 2 || vdev_trial.phase == NW_VDEV_TRIAL_DONE) return;
++  struct nw_sta_coex_state coex; nw_mainline_p2p_coex_get(&coex);
++  switch (nw_vdev_trial_step(&vdev_trial, lx_now_ms(), coex.connected, coex.scanning)) {
++  case NW_VDEV_TRIAL_RUN: {
++    struct nw_wifi_status now; nw_wifi_status_get(&now);
++    u8 mac[ETH_ALEN]; u32 id = 0;
++    int result = nw_p2p_derive_mac(now.mac, 1u, mac);
++    const u64 began = lx_now_ms();
++    if (!result) result = nw_awdl_trial_run(mac, &id);
++    nw_vdev_trial_result(&vdev_trial, lx_now_ms(), result);
++    lx_log(result ? 4 : 6, "awdlt: second vdev id %u result %d in %u ms, try %u", id, result, (unsigned)(lx_now_ms() - began), vdev_trial.tries);
++    break;
++  }
++  case NW_VDEV_TRIAL_KEPT: lx_log(6, "awdlt: PASS en0 stayed connected for %u s", NW_VDEV_TRIAL_WATCH_MS / 1000u); break;
++  case NW_VDEV_TRIAL_LOST: lx_log(4, "awdlt: FAIL en0 lost its connection after the trial"); break;
++  case NW_VDEV_TRIAL_NONE: break;
+   }
+ }
+ void nw_mainline_run(void) {
+@@ -852,6 +893,7 @@ void nw_mainline_run(void) {
+   if (roc_preempt != NW_ROC_END_NONE) nw_roc_preempt(&p2p_roc, roc_preempt);
+   else if (roc_active) (void)nw_roc_tick(&p2p_roc, lx_now_ms());
+   nw_awdl_bridge_step();
++  awdl_trial_step();
+   if (timed_out && nw_events.connect_done) nw_events.connect_done(NW_RES_TIMEOUT);
+   bool power_pending, power_enabled; unsigned power_revision;
+   lx_shared_spin_lock(&boundary_lock); power_pending = radio.pending; power_enabled = radio.enabled; power_revision = radio.revision; lx_shared_spin_unlock(&boundary_lock);
+diff --git a/src/nw_mhi.c b/src/nw_mhi.c
+index 970bded..54fb8de 100644
+--- a/src/nw_mhi.c
++++ b/src/nw_mhi.c
+@@ -75,8 +75,10 @@ void nw_mhi_unregister(struct nw_mhi *n) {
+ #define NW_BOOT_SETTLE_MS 200
+ #endif
+ int mhi_init_mmio(struct mhi_controller *mhi_cntrl);
++unsigned nw_board_fixes(void);
+ void nw_mhi_pre_load(struct mhi_controller *c) {
+-  static int done; if (done) return; done = 1;
++  /* wfix=2: also at every later load, which is the one after a firmware crash: the reset before it cleared the same registers. */
++  static int done; if (done && nw_board_fixes() < 2) return; done = 1;
+   lx_delay_ms(NW_BOOT_SETTLE_MS);
+   int r = mhi_init_mmio(c);
+   lx_log(6, "mhi: contexts programmed before the image: %d", r);
+diff --git a/src/nw_tid.h b/src/nw_tid.h
+new file mode 100644
+index 0000000..458ec0c
+--- /dev/null
++++ b/src/nw_tid.h
+@@ -0,0 +1,50 @@
++/* Transmit completions per TID, from the TQM release descriptor. Kept free of driver types so the host test can include it. */
++#ifndef NW_TID_H
++#define NW_TID_H
++struct nw_tid_row { unsigned done, acked, retried, tries, no_rssi, last_status; };
++static inline void nw_tid_count(struct nw_tid_row row[16], unsigned info0, unsigned info1, unsigned info2, unsigned info3) {
++  struct nw_tid_row *r = &row[(info3 >> 16) & 15];      /* HAL_WBM_COMPL_TX_INFO3_TID */
++  unsigned tries = (info1 >> 24) & 0x7f;                /* INFO1_TRANSMIT_COUNT */
++  r->done++; r->acked += ((info0 >> 13) & 15) == 0;     /* INFO0_TQM_RELEASE_REASON */
++  r->retried += tries > 1; r->tries += tries;
++  r->no_rssi += (info2 & 0xff) == 0;                    /* INFO2_ACK_FRAME_RSSI */
++  r->last_status = info1 & 0xffffff;                    /* INFO1_TQM_STATUS_NUMBER */
++}
++/* The period has passed: true once per period, never on the first call. */
++static inline int nw_tid_due(unsigned long long *next, unsigned long long now, unsigned period) {
++  if (!*next) { *next = now + period; return 0; }
++  if (now < *next) return 0;
++  *next = now + period; return 1;
++}
++/* TIDs 0..7 with completions since the last call, as a bit mask. A TID that sent nothing is left alone. */
++static inline unsigned nw_tid_moved(const struct nw_tid_row row[16], unsigned last[8]) {
++  unsigned mask = 0;
++  for (unsigned t = 0; t < 8; t++) if (row[t].done != last[t]) { last[t] = row[t].done; mask |= 1u << t; }
++  return mask;
++}
++/* WMI_VDEV_PARAM_BA_MODE for a wifi-tid value, 0 = do not send it. 2 is "buffer size 64" in Qualcomm's public wmi_unified.h; the Linux
++ * driver only names 3 (256), which has the same meaning there. */
++static inline unsigned nw_tid_ba_mode(unsigned probe) { return probe == 4 ? 2 : 0; }
++/* A received block ack action frame (802.11 header first). code: 0 ADDBA request, 1 ADDBA response, 2 DELBA. value: status or reason. */
++struct nw_ba_frame { unsigned code, tid, value, size, initiator; };
++static inline int nw_ba_parse(const unsigned char *f, unsigned long n, struct nw_ba_frame *out) {
++  if (n < 24 || (f[0] & 0xfc) != 0xd0) return 0;          /* management, action */
++  unsigned long at = 24 + (f[1] & 0x40 ? 8 : 0);          /* a protected frame still carries its CCMP header */
++  if (n < at + 6 || f[at] != 3) return 0;                 /* category block ack */
++  const unsigned char *b = f + at; n -= at;
++  struct nw_ba_frame r = { .code = b[1] };
++  if (r.code == 2) {
++    unsigned p = b[2] | (unsigned)b[3] << 8;
++    r.initiator = p >> 11 & 1; r.tid = p >> 12; r.value = b[4] | (unsigned)b[5] << 8;
++    *out = r; return 1;
++  }
++  if (r.code > 1 || n < 9) return 0;
++  const unsigned char *c = r.code ? b + 5 : b + 3;
++  unsigned p = c[0] | (unsigned)c[1] << 8;
++  r.tid = p >> 2 & 15; r.size = p >> 6;
++  if (r.code) r.value = b[3] | (unsigned)b[4] << 8;
++  for (unsigned long i = 9; i + 2 <= n && i + 2 + b[i + 1] <= n; i += 2 + b[i + 1])
++    if (b[i] == 159 && b[i + 1] >= 1) r.size += (unsigned)(b[i + 2] >> 5) << 10;   /* ADDBA extension: upper bits of the size */
++  *out = r; return 1;
++}
++#endif
+diff --git a/src/nw_vdev_trial.h b/src/nw_vdev_trial.h
+new file mode 100644
+index 0000000..035195a
+--- /dev/null
++++ b/src/nw_vdev_trial.h
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++/* awdlt=2: when the one trial of a second firmware vdev runs, and how en0 is watched after it. No radio or lock in here. */
++#ifndef NW_VDEV_TRIAL_H
++#define NW_VDEV_TRIAL_H
++#define NW_VDEV_TRIAL_SETTLE_MS 30000u   /* en0 connected without a break and without a scan before the trial */
++#define NW_VDEV_TRIAL_WATCH_MS  60000u   /* en0 must stay connected this long after it */
++#define NW_VDEV_TRIAL_TRIES     5u       /* only for "busy", which sends nothing to the firmware */
++enum nw_vdev_trial_phase { NW_VDEV_TRIAL_WAIT, NW_VDEV_TRIAL_WATCH, NW_VDEV_TRIAL_DONE };
++enum nw_vdev_trial_action { NW_VDEV_TRIAL_NONE, NW_VDEV_TRIAL_RUN, NW_VDEV_TRIAL_KEPT, NW_VDEV_TRIAL_LOST };
++struct nw_vdev_trial { enum nw_vdev_trial_phase phase; bool timing; u64 since; unsigned tries; };
++static inline enum nw_vdev_trial_action nw_vdev_trial_step(struct nw_vdev_trial *t, u64 now, bool connected, bool scanning) {
++  if (t->phase == NW_VDEV_TRIAL_DONE) return NW_VDEV_TRIAL_NONE;
++  if (t->phase == NW_VDEV_TRIAL_WATCH) {
++    if (!connected) { t->phase = NW_VDEV_TRIAL_DONE; return NW_VDEV_TRIAL_LOST; }
++    if (now - t->since < NW_VDEV_TRIAL_WATCH_MS) return NW_VDEV_TRIAL_NONE;
++    t->phase = NW_VDEV_TRIAL_DONE; return NW_VDEV_TRIAL_KEPT;
++  }
++  if (!connected || scanning) { t->timing = false; return NW_VDEV_TRIAL_NONE; }
++  if (!t->timing) { t->timing = true; t->since = now; return NW_VDEV_TRIAL_NONE; }
++  return now - t->since < NW_VDEV_TRIAL_SETTLE_MS ? NW_VDEV_TRIAL_NONE : NW_VDEV_TRIAL_RUN;
++}
++static inline void nw_vdev_trial_result(struct nw_vdev_trial *t, u64 now, int result) {
++  t->tries++; t->timing = false; t->since = now;
++  if (result == -EBUSY && t->tries < NW_VDEV_TRIAL_TRIES) return;
++  t->phase = result ? NW_VDEV_TRIAL_DONE : NW_VDEV_TRIAL_WATCH;
++}
++#endif
+diff --git a/src/nw_wifi.c b/src/nw_wifi.c
+index 10ba493..bf1e7bc 100644
+--- a/src/nw_wifi.c
++++ b/src/nw_wifi.c
+@@ -10,6 +10,7 @@
+ #include "nw_awdl_bridge.h"
+ #include "nw_wifi.h"
+ #include "nw_board.h"
++#include "nw_tid.h"
+ #include "nw_events.h"
+ #include "nw_control_endpoint.h"
+ #include "pci.h"
+@@ -40,6 +41,7 @@ static int has_text(const char *s, const char *w) {
+ /* The first WMI command that times out: the copy engines' ring positions (host and device side) and the WMI credits are logged, then the device is
+  * asked for its RAM dump, which shows where the firmware stands. */
+ static int g_wmi_stuck;
++unsigned nw_board_fixes(void);
+ static void ring_state(struct ath12k_base *ab, int p) {
+   struct ath12k_ce_pipe *pipe = &ab->ce.ce_pipe[p];
+   if (pipe->src_ring) {
+@@ -103,6 +105,28 @@ static void pci_state(void) {
+   }
+   lx_log(3, "stuck: no aer capability");
+ }
++/* wfix=3: a firmware that answers neither commands nor the request for its RAM dump gets the reset a reported crash gets
++ * (ath12k_mhi_op_status_cb), at most three times per boot. A dump that did start (0) has queued that reset itself. */
++static int nw_stuck_reset(struct ath12k_base *ab, int dump) {
++  static unsigned tries;
++  if (nw_board_fixes() < 3 || tries >= 3 || test_bit(ATH12K_FLAG_UNREGISTERING, &ab->dev_flags)) return 0;
++  tries++;
++  if (dump) {
++    set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
++    set_bit(ATH12K_FLAG_RECOVERY, &ab->dev_flags);
++    queue_work(ab->workqueue_aux, &ab->reset_work);
++  }
++  lx_log(3, "stuck: firmware reset %u %s", tries, dump ? "queued" : "left to the crash report");
++  return 1;
++}
++/* The request waits timeout_ms, 90 s with ath12k's setting, and Wi-Fi is dead meanwhile. With wfix=3 this one wait is 5 s. */
++static int nw_stuck_dump(struct mhi_controller *mhi) {
++  const u32 before = mhi->timeout_ms;
++  if (nw_board_fixes() >= 3) mhi->timeout_ms = 5000;
++  const int dump = mhi_force_rddm_mode(mhi);
++  mhi->timeout_ms = before;
++  return dump;
++}
+ static void wmi_stuck(void) {
+   if (g_wmi_stuck != 1 || !g_hw) return;
+   g_wmi_stuck = 2;
+@@ -110,9 +134,12 @@ static void wmi_stuck(void) {
+   for (int p = 1; p <= 4; p++) ring_state(ab, p);
+   lx_log(3, "stuck: wmi credits %d, mhi ee %d state %d", ab->htc.endpoint[ATH12K_HTC_EP_2].tx_credits, ath12k_pci_priv(ab)->mhi_ctrl->ee,
+          ath12k_pci_priv(ab)->mhi_ctrl->dev_state);
++  lx_log(3, "stuck: htc credits in all %d of %d bytes", ab->htc.total_transmit_credits, ab->htc.target_credit_size);
+   pci_state();
+   ddr_check(ab);
+-  lx_log(3, "stuck: asking for the RAM dump: %d", mhi_force_rddm_mode(ath12k_pci_priv(ab)->mhi_ctrl));
++  const int dump = nw_stuck_dump(ath12k_pci_priv(ab)->mhi_ctrl);
++  lx_log(3, "stuck: asking for the RAM dump: %d", dump);
++  if (nw_stuck_reset(ab, dump)) g_wmi_stuck = 0;
+ }
+ /* The driver's counts of transmit completions: by the module that released the frame, the firmware's status and the queue manager's reason. */
+ void nw_wifi_tx_reasons(char *b, int n) {
+@@ -247,6 +274,68 @@ void nw_board_mac(u8 *a) {
+   }
+   memcpy(a, made, 6); }
+ 
++/* wifi-tid=1: completions per TID every 5 s. wifi-tid=2: also a DELBA for TID 0 every 5 s; TID 6 is left alone as the control.
++ * wifi-tid=3: a DELBA every 2 s for each TID that had completions since the last one. wifi-tid=4: no DELBA; the firmware is asked for a
++ * block ack window of 64 before each association. 3 and 4 also ask for the firmware's TQM statistics once a minute (t13: MPDUs per list). */
++static struct nw_tid_row g_tid[16];
++void nw_tid_complete(u32 info0, u32 info1, u32 info2, u32 info3) {
++  if (nw_board && nw_board->tid_probe) nw_tid_count(g_tid, info0, info1, info2, info3); }
++void nw_tid_ba_event(int addba) {
++  if (nw_board && nw_board->tid_probe) lx_log(6, "wifi: tid %s complete", addba ? "addba" : "delba"); }
++unsigned nw_board_tx_turn(void) { return nw_board ? nw_board->tx_turn : 0; }
++unsigned nw_board_fixes(void) { return nw_board ? nw_board->fixes : 0; }
++unsigned nw_board_awdl_trial(void) { return nw_board ? nw_board->awdl_trial : 0; }
++int ath12k_awdl_vdev_trial(struct ath12k *ar, const u8 *mac, u32 *vdev_id);
++int nw_awdl_trial_run(const u8 *mac, u32 *vdev_id) {
++  struct ath12k *ar = g_hw ? ath12k_ah_to_ar(g_hw->priv, 0) : NULL;
++  return ar ? ath12k_awdl_vdev_trial(ar, mac, vdev_id) : -ENODEV; }
++int nw_board_tid_probe(void) { return nw_board && nw_board->tid_probe; }
++u32 nw_board_ba_mode(void) { return nw_board ? nw_tid_ba_mode(nw_board->tid_probe) : 0; }
++/* Block ack action frames the firmware hands to the host (it may keep the answers to its own requests). The first 300 are logged. */
++void nw_tid_ba_frame(const u8 *frame, size_t len) {
++  static unsigned n; struct nw_ba_frame f;
++  if (!nw_board || !nw_board->tid_probe || !nw_ba_parse(frame, len, &f) || ++n > 300) return;
++  lx_log(6, "wifi: tid ba rx %u code %u tid %u value %u size %u init %u", n, f.code, f.tid, f.value, f.size, f.initiator); }
++static void tid_delba(const u8 *bssid, unsigned mask) {
++  static unsigned n;   /* in the line, because the board's log drops a line equal to one of the last sixteen */
++  struct ath12k *ar = ath12k_ah_to_ar(g_hw->priv, 0); struct ath12k_link_vif *arvif;
++  list_for_each_entry(arvif, &ar->arvifs, list) {
++    if (!arvif->is_up || !ether_addr_equal(arvif->bssid, bssid)) continue;
++    int r = 0;
++    for (int t = 0; t < 8 && !r; t++)
++      if (mask & 1u << t) r = ath12k_wmi_delba_send(ar, arvif->vdev_id, arvif->bssid, t, 1, WLAN_REASON_QSTA_NOT_USE);
++    lx_log(6, "wifi: tid %d delba sent: %d n %u mask %x", __builtin_ctz(mask), r, ++n, mask);
++    return; } }
++/* What the firmware says it supports, once: block ack sequence numbers (40), settings per TID (156), aggregate size per peer (183), extended
++ * settings per TID (194). */
++static void tid_services(void) {
++  static bool told; if (told) return; told = true;
++  const unsigned long *map = ath12k_ah_to_ar(g_hw->priv, 0)->ab->wmi_ab.svc_map;
++  lx_log(6, "wifi: tid svc ba-ssn %d tid-cfg %d peer-ampdu %d ext-tid-cfg %d", !!test_bit(WMI_TLV_SERVICE_BA_SSN_SUPPORT, map),
++         !!test_bit(WMI_TLV_SERVICE_PEER_TID_CONFIGS_SUPPORT, map), !!test_bit(WMI_TLV_SERVICE_TX_PER_PEER_AMPDU_SIZE, map),
++         !!test_bit(WMI_TLV_SERVICE_EXT_PEER_TID_CONFIGS_SUPPORT, map)); }
++static void tid_probe(void) {
++  static u64 next, next_reset, next_stats; static unsigned shown[16], reset[8];
++  if (!nw_board || !nw_board->tid_probe || !g_hw) return;
++  const u64 now = lx_now_ms(); const unsigned mode = nw_board->tid_probe;
++  struct nw_wifi_status state; nw_wifi_status_get(&state);
++  if (mode == 3 && nw_tid_due(&next_reset, now, 2000) && state.state == NW_STA_UP) {
++    const unsigned mask = nw_tid_moved(g_tid, reset);
++    if (mask) tid_delba(state.bssid, mask); }
++  if (mode >= 3 && nw_tid_due(&next_stats, now, 60000) && state.state == NW_STA_UP) nw_wifi_htt_stats(ATH12K_DBG_HTT_EXT_STATS_PDEV_TQM);
++  if (!nw_tid_due(&next, now, 5000) || state.state != NW_STA_UP) return;
++  tid_services();
++  for (int t = 0; t < 16; t++) {
++    const struct nw_tid_row *r = &g_tid[t]; if (r->done == shown[t]) continue;
++    shown[t] = r->done;
++    lx_log(6, "wifi: tid %d done %u ack %u retried %u tries %u norssi %u st %u", t, r->done, r->acked, r->retried, r->tries, r->no_rssi, r->last_status); }
++  if (mode == 2) tid_delba(state.bssid, 1); }
++
++/* The value of WMI_PDEV_PARAM_IDLE_PS_CONFIG (the copy of mac.c, tools/prepare.sh). */
++u32 nw_board_idle_ps(void) {
++  const u32 on = !(nw_board && nw_board->no_idle_ps);
++  lx_log(6, "wifi: idle power save %u", on); return on; }
++
+ void nw_wifi_irq_mode(int delivered) { lx_irq_polling(!delivered); }
+ void nw_wifi_poll(void) { nw_mainline_poll(); nw_wifi_control_poll(); }
+ void nw_wifi_irq_pending(uint32_t vectors) {
+@@ -480,6 +569,7 @@ int nw_wifi_step(void) {
+     char link[128]; nw_wifi_link_state(link, sizeof(link));
+     diag_refresh();
+     receive_report();
++    tid_probe();
+   }
+   const unsigned f = nw_wifi_stats.frames; const int moved = f != last_frames; last_frames = f;
+   return moved || nw_mainline_pending() || nw_wifi_control_pending() || lx_next_wait_ms(1000) == 0; }
+diff --git a/tests/mainline_runtime_test.c b/tests/mainline_runtime_test.c
+index 1d0617a..dc2bea2 100644
+--- a/tests/mainline_runtime_test.c
++++ b/tests/mainline_runtime_test.c
+@@ -30,6 +30,14 @@ static u8 last_p2p_vif_addr[6];
+ static unsigned tx_action_frames;
+ static int awdl_rx_filter_state;
+ static unsigned awdl_rx_filter_calls;
++/* nw_wifi.c is not part of this test: wifi-turn and wifi-tid are unset. */
++static unsigned fixes;
++unsigned nw_board_fixes(void) { return fixes; }
++unsigned nw_board_tx_turn(void) { return 0; }
++int nw_board_tid_probe(void) { return 0; }
++static unsigned trial_level, trial_runs; static int trial_result; static u8 trial_mac[6];
++unsigned nw_board_awdl_trial(void) { return trial_level; }
++int nw_awdl_trial_run(const u8 *mac, u32 *id) { trial_runs++; memcpy(trial_mac, mac, 6); *id = 1; return trial_result; }
+ static void disable_preemption(void) { preemption_depth++; }
+ static void enable_preemption(void) { assert(preemption_depth); preemption_depth--; }
+ static struct ieee80211_hw *expected_hw;
+@@ -265,6 +273,14 @@ static void join_channel_hint(void) {
+   assert(status.state == NW_STA_AUTH); /* Old authorization cannot complete a queued new join. */
+   assert(!nw_wifi_connect(name, sizeof(name) - 1, first, NULL, 0) && ui.frequency == 2412);
+   assert(!nw_wifi_connect((const u8 *)"missing", 7, NULL, NULL, 0) && !ui.frequency);
++  /* {2.4 GHz dBm, 5 GHz dBm, choice with wfix=0, choice with wfix=1} */
++  static const int choice[][4] = { {-40, -60, 2412, 5180}, {-40, -72, 2412, 2412}, {-50, -72, 2412, 5180}, {-50, -73, 2412, 2412}, {-60, -50, 5180, 5180} };
++  for (unsigned i = 0; i < sizeof(choice) / sizeof(choice[0]); i++) for (fixes = 0; fixes < 2; fixes++) {
++    bsses[0].signal_dbm = choice[i][0]; bsses[1].signal_dbm = choice[i][1];
++    assert(!nw_wifi_connect(name, sizeof(name) - 1, NULL, NULL, 0) && ui.frequency == (unsigned)choice[i][2 + fixes]);
++    assert(!nw_wifi_connect(name, sizeof(name) - 1, first, NULL, 0) && ui.frequency == 2412); /* a chosen BSSID stays chosen */
++  }
++  fixes = 0;
+   memcpy(status.bssid, first, ETH_ALEN); status.state = NW_STA_UP;
+   nw_mainline_rate_update(first, 12010); nw_mainline_rate_update(second, 999);
+   struct nw_wifi_status copy; nw_wifi_status_get(&copy); assert(copy.tx_rate_100kbps == 12010);
+@@ -447,6 +463,30 @@ static void p2p_mock_on_ended(void *ctx, uint64_t cookie, uint32_t freq_mhz,
+   (void)ctx; (void)cookie; (void)freq_mhz; (void)home_freq_mhz;
+   p2p_roc_ends++; p2p_last_end_reason = reason;
+ }
++/* awdlt: the trial runs once, only on a settled en0, and en0 has the same interface and connection before and after. */
++static void trial_restart(unsigned level, int result) {
++  memset(&vdev_trial, 0, sizeof(vdev_trial)); trial_level = level; trial_result = result; trial_runs = 0; authorized_fixture(); }
++static void vdev_trial_leaves_en0_alone(void) {
++  const unsigned had = interfaces, stopped = stops, rocs = hw_roc_starts;
++  for (unsigned level = 0; level < 2; level++) {   /* off, and the interface-only level */
++    trial_restart(level, 0); for (unsigned i = 0; i < 200; i++) pass(1000);
++    assert(!trial_runs && vdev_trial.phase == NW_VDEV_TRIAL_WAIT && !vdev_trial.timing); }
++  trial_restart(2, 0); pass(0); pass(NW_VDEV_TRIAL_SETTLE_MS - 1); assert(!trial_runs);
++  assert(!nw_wifi_scan(NULL, 0)); pass(10); assert(!trial_runs && !vdev_trial.timing);   /* a scan starts the wait again */
++  event(NW_CONTROL_SCAN_DONE, 0, NULL); pass(10); pass(NW_VDEV_TRIAL_SETTLE_MS - 1); assert(!trial_runs);
++  pass(1); assert(trial_runs == 1 && vdev_trial.phase == NW_VDEV_TRIAL_WATCH);
++  struct nw_wifi_status now; nw_wifi_status_get(&now); assert(now.state == NW_STA_UP && memcmp(trial_mac, now.mac, 6) && (trial_mac[0] & 3) == 2);
++  pass(NW_VDEV_TRIAL_WATCH_MS - 1); assert(vdev_trial.phase == NW_VDEV_TRIAL_WATCH); pass(1); assert(vdev_trial.phase == NW_VDEV_TRIAL_DONE);
++  for (unsigned i = 0; i < 200; i++) pass(1000); assert(trial_runs == 1);
++  trial_restart(2, -ETIMEDOUT); pass(0); for (unsigned i = 0; i < 200; i++) pass(1000);
++  assert(trial_runs == 1 && vdev_trial.phase == NW_VDEV_TRIAL_DONE);      /* no second try after a missing answer */
++  trial_restart(2, -EBUSY); for (unsigned i = 0; i < 400; i++) pass(1000); assert(trial_runs == NW_VDEV_TRIAL_TRIES);
++  assert(interfaces == had && stops == stopped && hw_roc_starts == rocs && p2p_roc.state == NW_ROC_IDLE);
++  trial_restart(2, 0); pass(0); pass(NW_VDEV_TRIAL_SETTLE_MS); assert(trial_runs == 1);
++  assert(nw_vdev_trial_step(&(struct nw_vdev_trial){ .phase = NW_VDEV_TRIAL_WATCH }, 1, false, false) == NW_VDEV_TRIAL_LOST);
++  nw_wifi_disconnect(); pass(0); assert(vdev_trial.phase == NW_VDEV_TRIAL_DONE);
++  trial_level = 0;
++}
+ static void p2p_mainline_coex_and_preemption(void) {
+   /* Default idle state: next_wait returns maximum untouched, primary VDEV initialized. */
+   assert(nw_mainline_next_wait_ms(1000) == 1000);
+@@ -2159,6 +2199,7 @@ int main(void) {
+   data_boundary(dev); power_and_scan_ordering(dev); join_channel_hint(); join_completion_and_signal(); notification_boundary(dev);
+   scan_frequencies_reach_the_supplicant();
+   held_age_is_taken_at_the_read(); held_list_leaves_out_long_unheard();
++  vdev_trial_leaves_en0_alone();
+   p2p_mainline_coex_and_preemption();
+   awdl_live_bridge_bugs_bcd_regression(dev);
+   awdl_cd88l_fixes_regression(dev);
+diff --git a/tests/mhi_host_test.c b/tests/mhi_host_test.c
+index bb7622c..0b77b00 100644
+--- a/tests/mhi_host_test.c
++++ b/tests/mhi_host_test.c
+@@ -5,6 +5,7 @@
+ #include <sys/time.h>
+ #include "lx_os.h"
+ #include "lx_plat.h"
++#include "linux/mhi.h"
+ #include "nw_mhi.h"
+ 
+ #define MHIREGLEN 0x00
+@@ -36,6 +37,7 @@ static const u8 *g_fw; static size_t g_fwsz;
+ static int g_stage, g_irqs_sent, g_sbl_sum_ok, g_vec_sum_ok;
+ static u32 *R(u32 off) { return (u32 *)(g_bar + off); }
+ static u32 g_ctl_prev;
++static unsigned g_contexts;
+ 
+ static void ring_event(int ring, u32 dword0, u32 dword1) {
+   u64 ec = ((u64)*R(ECABAP_LOWER + 4) << 32) | *R(ECABAP_LOWER);
+@@ -53,12 +55,14 @@ static void ring_event(int ring, u32 dword0, u32 dword1) {
+ #define EV_EE(ee) ((u32)(ee) << 24), (0x40u << 16)
+ 
+ static void dev_poll(void) {
++  *R(MHICTRL) &= ~2u;                   /* the device ends a requested MHI reset by clearing the bit */
+   if (!(*R(MHICTRL) & 2) && g_stage == 0) { /* host released reset */ }
+   /* PBL: image sent over BHI */
+   if (g_stage == 0 && *R(BHIOFF) && *R(BHIOFF + 0) && *R(0x124 + 0) == 0) { }
+   u32 bhi = *R(BHIOFF);
+   if (g_stage == 0 && *R(bhi + BHI_IMGTXDB)) {
+     u64 a = ((u64)*R(bhi + BHI_IMGADDR_HIGH) << 32) | *R(bhi + BHI_IMGADDR_LOW); u32 sz = *R(bhi + BHI_IMGSIZE);
++    g_contexts = *R(ECABAP_LOWER);      /* what the boot loader finds when the image is offered */
+     g_sbl_sum_ok = sz == 0x80000 && !memcmp((void *)a, g_fw, sz);
+     *R(bhi + BHI_STATUS) = 0x80000000u | 0x00005eed;  /* success */
+     *R(bhi + BHI_EXECENV) = 1; g_stage = 1;
+@@ -100,6 +104,16 @@ static const struct lx_platform plat = { p_now, p_sleep, dev_poll, p_log, p_halt
+ int mhi_init_module_for_test(void);
+ extern int mhi_init_hook(void);
+ 
++/* The load after a crash, run from a work item as ath12k_core_reset does. The image comes by name, the way ath12k asks for it. */
++static unsigned fixes; unsigned nw_board_fixes(void) { return fixes; }
++static struct nw_mhi *g_n; static int g_reload = 1;
++static void device_reset(void) {
++  memset(g_bar, 0, sizeof g_bar); g_stage = g_sbl_sum_ok = g_vec_sum_ok = 0;
++  *R(MHIREGLEN) = 0x1000; *R(MHIVER) = 0x01000000; *R(CHDBOFF) = 0x300; *R(ERDBOFF) = 0x600; *R(BHIOFF) = 0x100; *R(BHIEOFF) = 0x124; }
++static void reload(struct work_struct *w) { (void)w;
++  mhi_power_down(g_n->c, true); mhi_unprepare_after_power_down(g_n->c); device_reset();
++  g_n->mission = 0; g_reload = nw_mhi_power_up(g_n); }
++
+ int main(void) {
+   g_fwsz = 3 * 512 * 1024 + 1000; u8 *fw = malloc(g_fwsz); for (size_t i = 0; i < g_fwsz; i++) fw[i] = (u8)(i * 7 + 3); g_fw = fw;
+   *R(MHIREGLEN) = 0x1000; *R(MHIVER) = 0x01000000; *R(CHDBOFF) = 0x300; *R(ERDBOFF) = 0x600; *R(BHIOFF) = 0x100; *R(BHIEOFF) = 0x124;
+@@ -110,7 +124,17 @@ int main(void) {
+   static struct nw_mhi n;
+   int r = nw_mhi_register(&n, g_bar, sizeof g_bar, 0, 0xffffffffull, fw, g_fwsz);
+   printf("register: %d\n", r); if (r) return 1;
++  n.c->fw_data = 0; n.c->fw_sz = 0; n.c->fw_image = "amss.bin"; g_n = &n;
+   r = nw_mhi_power_up(&n);
+   printf("power_up: %d stage=%d sbl_ok=%d vec_ok=%d irqs=%d mission=%d time=%llums\n", r, g_stage, g_sbl_sum_ok, g_vec_sum_ok, g_irqs_sent, n.mission, (unsigned long long)g_ms);
+-  return !(r == 0 && g_stage == 4 && g_sbl_sum_ok && g_vec_sum_ok);
++  if (!(r == 0 && g_stage == 4 && g_sbl_sum_ok && g_vec_sum_ok && g_contexts && g_ms >= 200)) return 1;
++  static struct work_struct work; INIT_WORK(&work, reload);
++  for (fixes = 0; fixes < 4; fixes++) {
++    u64 began = g_ms; g_reload = 1; g_contexts = 0;
++    queue_work(system_wq, &work); for (int i = 0; i < 100 && g_reload == 1; i++) lx_pump();
++    printf("reload wfix=%u: %d stage=%d contexts=%d time=%llums\n", fixes, g_reload, g_stage, !!g_contexts, (unsigned long long)(g_ms - began));
++    if (g_reload || g_stage != 4 || !g_sbl_sum_ok || !g_vec_sum_ok || !n.mission) return 1;
++    if (!!g_contexts != (fixes >= 2) || (g_ms - began >= 200) != (fixes >= 2)) return 1;   /* below 2 exactly as before */
++  }
++  return 0;
+ }
+diff --git a/tests/stuck_reset_test.c b/tests/stuck_reset_test.c
+new file mode 100644
+index 0000000..c2a7e01
+--- /dev/null
++++ b/tests/stuck_reset_test.c
+@@ -0,0 +1,19 @@
++/* nw_stuck_reset as it is in nw_wifi.c (wfix=3). Included after the function by test-stuck-reset.py. */
++#undef NDEBUG
++#include <assert.h>
++#include <stdio.h>
++int main(int argc, char **argv) {
++  (void)argv; const int dump = argc > 1 ? 0 : -5;   /* 0: the dump started, the crash report queues the reset */
++  static struct mhi_controller mhi; mhi.timeout_ms = 90000;
++  for (fixes = 0; fixes < 4; fixes++) { assert(nw_stuck_dump(&mhi) == -5 && waited == (fixes < 3 ? 90000 : 5000) && mhi.timeout_ms == 90000); }
++  static struct ath12k_base ab; const unsigned long none = ab.dev_flags;
++  for (fixes = 0; fixes < 3; fixes++) assert(!nw_stuck_reset(&ab, dump) && !queued && ab.dev_flags == none);
++  set_bit(ATH12K_FLAG_UNREGISTERING, &ab.dev_flags); assert(!nw_stuck_reset(&ab, dump) && !queued); clear_bit(ATH12K_FLAG_UNREGISTERING, &ab.dev_flags);
++  for (unsigned i = 1; i <= 5; i++) {
++    ab.dev_flags = 0; const int again = nw_stuck_reset(&ab, dump), acts = i <= 3 && dump;
++    assert(again == (i <= 3) && queued == (dump ? (i < 3 ? i : 3) : 0));
++    assert(!!test_bit(ATH12K_FLAG_CRASH_FLUSH, &ab.dev_flags) == acts && !!test_bit(ATH12K_FLAG_RECOVERY, &ab.dev_flags) == acts);
++  }
++  printf("stuck reset, dump %d: nothing below wfix=3 or while stopping, three per boot at most\n", dump);
++  return 0;
++}
+diff --git a/tests/tid_count_test.c b/tests/tid_count_test.c
+new file mode 100644
+index 0000000..cda9f49
+--- /dev/null
++++ b/tests/tid_count_test.c
+@@ -0,0 +1,44 @@
++#include <assert.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "nw_tid.h"
++int main(void) {
++  struct nw_tid_row t[16] = {};
++  nw_tid_count(t, 0, 1u << 24 | 77, 40, 6u << 16 | 0xf000beef);       /* acked first try, TID 6; peer and cookie bits must not leak */
++  nw_tid_count(t, 0, 0x80000000u | 5u << 24 | 78, 0xffffff00u, 6u << 16);  /* bit 31 is not part of the count; no ack rssi */
++  nw_tid_count(t, 3u << 13, 2u << 24, 9, 0);                          /* reason 3, TID 0 */
++  assert(t[6].done == 2 && t[6].acked == 2 && t[6].retried == 1 && t[6].tries == 6 && t[6].no_rssi == 1 && t[6].last_status == 78);
++  assert(t[0].done == 1 && t[0].acked == 0 && t[0].retried == 1 && !t[0].no_rssi);
++  for (int i = 1; i < 16; i++) assert(i == 6 || !t[i].done);
++  unsigned long long n = 0; assert(!nw_tid_due(&n, 100, 5000) && !nw_tid_due(&n, 5099, 5000) && nw_tid_due(&n, 5100, 5000) && !nw_tid_due(&n, 5101, 5000));
++  /* TIDs in use: only those that moved, once, and never 8..15 */
++  unsigned last[8] = {};
++  assert(nw_tid_moved(t, last) == 0x41 && nw_tid_moved(t, last) == 0);
++  nw_tid_count(t, 2u << 13, 1u << 24, 9, 6u << 16); nw_tid_count(t, 0, 1u << 24, 9, 9u << 16);
++  assert(nw_tid_moved(t, last) == 0x40 && nw_tid_moved(t, last) == 0);
++  t[3].done = 0xffffffffu; assert(nw_tid_moved(t, last) == 8); t[3].done++; assert(nw_tid_moved(t, last) == 8);   /* wrap */
++  /* the window is asked for by value 4 alone */
++  for (unsigned v = 0; v < 8; v++) assert(nw_tid_ba_mode(v) == (v == 4 ? 2u : 0u));
++  /* block ack action frames */
++  struct nw_ba_frame b; unsigned char f[64] = { 0xd0 };
++  const unsigned char resp[] = { 3, 1, 7, 0, 0, 0x02 | 6 << 2, 64 >> 2, 0, 0 };              /* TID 6, size 64, status 0 */
++  memcpy(f + 24, resp, sizeof resp);
++  assert(nw_ba_parse(f, 24 + sizeof resp, &b) && b.code == 1 && b.tid == 6 && b.size == 64 && b.value == 0);
++  const unsigned char ext[] = { 159, 1, 1 << 5 };                                           /* size 1024: low bits 0, extension 1 */
++  f[24 + 5] = 0x02; f[24 + 6] = 0; memcpy(f + 24 + 9, ext, sizeof ext);
++  assert(nw_ba_parse(f, 24 + 12, &b) && b.tid == 0 && b.size == 1024);
++  assert(nw_ba_parse(f, 24 + 11, &b) && b.size == 0);                                       /* cut element is not read */
++  memset(f, 0, sizeof f); f[0] = 0xd0; f[1] = 0x40;                                         /* protected DELBA, TID 5, from the recipient */
++  const unsigned char del[] = { 3, 2, 0, 5 << 4, 39, 0 }; memcpy(f + 32, del, sizeof del);
++  assert(nw_ba_parse(f, 38, &b) && b.code == 2 && b.tid == 5 && !b.initiator && b.value == 39);
++  f[35] |= 8; assert(nw_ba_parse(f, 38, &b) && b.initiator == 1);
++  const unsigned char req[] = { 3, 0, 1, 0x02 | 3 << 2, 256 >> 2 & 255, 0, 0, 0x10, 0 };
++  memset(f, 0, sizeof f); f[0] = 0xd0; memcpy(f + 24, req, sizeof req);
++  assert(nw_ba_parse(f, 33, &b) && b.code == 0 && b.tid == 3 && b.size == 256);
++  f[24] = 4; assert(!nw_ba_parse(f, 33, &b)); f[24] = 3; f[25] = 3; assert(!nw_ba_parse(f, 33, &b)); f[0] = 0x80; assert(!nw_ba_parse(f, 33, &b));
++  for (unsigned n = 0; n < 40; n++) {                                                       /* no read past the end, any length and content */
++    unsigned char *h = malloc(n ? n : 1);
++    for (unsigned k = 0; k < 4096; k++) { for (unsigned i = 0; i < n; i++) h[i] = rand(); if (n) h[0] = 0xd0; if (n > 24) h[24] = 3; if (n > 25) h[25] = k % 3; if (n > 1) h[1] = 0; nw_ba_parse(h, n, &b); }
++    free(h); }
++  puts("PASS tid count, tids in use, ba window, ba frames"); return 0; }
+diff --git a/tests/vdev_trial_test.c b/tests/vdev_trial_test.c
+new file mode 100644
+index 0000000..c5f3859
+--- /dev/null
++++ b/tests/vdev_trial_test.c
+@@ -0,0 +1,46 @@
++/* ath12k_awdl_vdev_trial as it is in the prepared mac.c, on a simulated firmware. Included after the function by test-vdev-trial.py. */
++#undef NDEBUG
++#include <assert.h>
++#include <stdio.h>
++static struct { int create_rc, delete_rc; bool answers; unsigned creates, deletes; u32 id, type, subtype, stats; u8 mac[6]; bool live[64]; } fw;
++static struct ath12k *radio;
++static int mock_create(struct ath12k *ar, u8 *mac, struct ath12k_wmi_vdev_create_arg *a) {
++  assert(ar == radio && locked == 1); fw.creates++;
++  assert(!fw.live[a->if_id]);   /* an id the firmware may still hold is never offered again */
++  fw.id = a->if_id; fw.type = a->type; fw.subtype = a->subtype; fw.stats = a->if_stats_id; memcpy(fw.mac, mac, 6);
++  assert(a->chains[NL80211_BAND_5GHZ].tx == 2 && a->chains[NL80211_BAND_2GHZ].rx == 2);
++  if (!fw.create_rc) fw.live[a->if_id] = true;
++  return fw.create_rc; }
++static int mock_delete(struct ath12k *ar, u8 id) {
++  assert(ar == radio && locked == 1 && id == fw.id && id != 0); fw.deletes++;
++  assert(ar->allocated_vdev_map & (1ULL << id));   /* the event handler finds the radio by this bit */
++  if (!fw.delete_rc && fw.answers) fw.live[id] = false;
++  return fw.delete_rc; }
++static bool mock_wait(void) { return fw.answers; }
++int main(void) {
++  static struct ath12k ar; static struct ath12k_base ab; static struct ath12k_pdev pdev;
++  static const struct ath12k_mem_profile_based_param profile = { .num_vdevs = 17 };
++  const u8 mac[6] = { 0x06, 1, 2, 3, 4, 5 }; u32 id;
++  const u64 all = (1ULL << 17) - 1;
++#define RESET() do { memset(&fw, 0, sizeof(fw)); fw.answers = true; fw.live[0] = true; memset(&ar, 0, sizeof(ar)); memset(&ab, 0, sizeof(ab)); \
++  radio = &ar; ar.ab = &ab; ar.pdev = &pdev; ab.profile_param = &profile; pdev.cap.supported_bands = WMI_HOST_WLAN_2GHZ_CAP | WMI_HOST_WLAN_5GHZ_CAP; \
++  ar.num_tx_chains = ar.num_rx_chains = 2; ar.scan.state = ATH12K_SCAN_IDLE; ar.num_created_vdevs = 1; ar.allocated_vdev_map = 1; ab.free_vdev_map = all & ~1ULL; id = 99; } while (0)
++#define UNCHANGED() (ar.num_created_vdevs == 1 && ar.allocated_vdev_map == 1 && ab.free_vdev_map == (all & ~1ULL) && locked == 0 && fw.live[0])
++  RESET(); assert(!ath12k_awdl_vdev_trial(&ar, mac, &id));
++  assert(id == 1 && fw.creates == 1 && fw.deletes == 1 && UNCHANGED() && !memcmp(fw.mac, mac, 6));
++  assert(fw.type == WMI_VDEV_TYPE_STA && fw.subtype == WMI_VDEV_SUBTYPE_P2P_DEVICE && fw.stats == ATH12K_INVAL_VDEV_STATS_ID);
++  RESET(); ar.scan.state = ATH12K_SCAN_RUNNING; assert(ath12k_awdl_vdev_trial(&ar, mac, &id) == -EBUSY && !fw.creates && UNCHANGED());
++  RESET(); set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab.dev_flags); assert(ath12k_awdl_vdev_trial(&ar, mac, &id) == -ESHUTDOWN && !fw.creates && UNCHANGED());
++  RESET(); ar.num_created_vdevs = 0; assert(ath12k_awdl_vdev_trial(&ar, mac, &id) == -ENOSPC && !fw.creates && locked == 0);
++  RESET(); ar.num_created_vdevs = 17; assert(ath12k_awdl_vdev_trial(&ar, mac, &id) == -ENOSPC && !fw.creates && locked == 0);
++  RESET(); fw.create_rc = -EAGAIN; assert(ath12k_awdl_vdev_trial(&ar, mac, &id) == -EAGAIN && !fw.deletes && UNCHANGED());
++  /* no answer, or the delete was not sent: the id stays taken and the next vdev gets another one */
++  for (int k = 0; k < 2; k++) {
++    RESET(); if (k) fw.delete_rc = -EAGAIN; else fw.answers = false;
++    assert(ath12k_awdl_vdev_trial(&ar, mac, &id) == (k ? -EAGAIN : -ETIMEDOUT));
++    assert(locked == 0 && ar.num_created_vdevs == 2 && ar.allocated_vdev_map == 3 && !(ab.free_vdev_map & 2));
++    fw.delete_rc = 0; fw.answers = true; assert(!ath12k_awdl_vdev_trial(&ar, mac, &id) && id == 2);
++  }
++  puts("vdev trial: created and deleted once, en0's vdev and the id books unchanged, nothing sent while scanning or after a crash, an unanswered id stays taken");
++  return 0;
++}
+diff --git a/tools/apply-ath12k-patches.py b/tools/apply-ath12k-patches.py
+index 67bb306..35b425e 100644
+--- a/tools/apply-ath12k-patches.py
++++ b/tools/apply-ath12k-patches.py
+@@ -29,7 +29,10 @@ patches = [("ath12k-vht-rx-mcs.patch", ["dp_rx.c"]),
+            ("ath12k-awdl-mon-dot11-offset.patch", ["wifi7/dp_mon.c"]),
+            ("ath12k-awdl-hw-datapath.patch",
+             ["core.h", "dp.c", "dp_tx.c", "peer.c", "wifi7/dp_tx.c",
+-             "dp_rx.c", "wifi7/dp_rx.c", "wifi7/dp_mon.c", "wmi.c", "mac.c"])]
++             "dp_rx.c", "wifi7/dp_rx.c", "wifi7/dp_mon.c", "wmi.c", "mac.c"]),
++           ("ath12k-tid-count.patch", ["wmi.c", "wifi7/dp_tx.c"]),
++           ("ath12k-ba-window.patch", ["mac.c", "wmi.c"]),
++           ("ath12k-awdl-vdev-trial.patch", ["mac.c"])]
+ for name, targets in patches:
+     patch = root / "tools/patches" / name
+     inputs = {}
+diff --git a/tools/patches/ath12k-awdl-vdev-trial.patch b/tools/patches/ath12k-awdl-vdev-trial.patch
+new file mode 100644
+index 0000000..65ef40f
+--- /dev/null
++++ b/tools/patches/ath12k-awdl-vdev-trial.patch
+@@ -0,0 +1,77 @@
++--- a/mac.c
+++++ b/mac.c
++@@ -15187,6 +15187,74 @@
++ 	return ret;
++ }
++ 
+++/* awdlt=2: one vdev of the kind a P2P_DEVICE gets, created and deleted again. It is never started and has no peer, so nothing is sent
+++ * or received on it; it is not in ar->arvifs, so en0's power and statistics code does not see it. WMI does not answer a create: the
+++ * firmware's answer to the delete is what is waited for. Without that answer the id stays taken, so that it is never used twice. */
+++int ath12k_awdl_vdev_trial(struct ath12k *ar, const u8 *mac, u32 *vdev_id)
+++{
+++	struct ath12k_base *ab = ar->ab;
+++	struct ath12k_wmi_vdev_create_arg varg = {};
+++	struct wiphy *wiphy = ath12k_ar_to_hw(ar)->wiphy;
+++	bool scan_idle;
+++	int id, ret;
+++
+++	wiphy_lock(wiphy);
+++	spin_lock_bh(&ar->data_lock);
+++	scan_idle = ar->scan.state == ATH12K_SCAN_IDLE;
+++	spin_unlock_bh(&ar->data_lock);
+++	if (!scan_idle) {
+++		ret = -EBUSY;
+++		goto out;
+++	}
+++	if (test_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags)) {
+++		ret = -ESHUTDOWN;
+++		goto out;
+++	}
+++	if (!ar->num_created_vdevs || !ab->free_vdev_map ||
+++	    ar->num_created_vdevs >= TARGET_NUM_VDEVS(ab)) {
+++		ret = -ENOSPC;
+++		goto out;
+++	}
+++	id = __ffs64(ab->free_vdev_map);
+++	*vdev_id = id;
+++	varg.if_id = id;
+++	varg.type = WMI_VDEV_TYPE_STA;
+++	varg.subtype = WMI_VDEV_SUBTYPE_P2P_DEVICE;
+++	varg.pdev_id = ar->pdev->pdev_id;
+++	varg.mbssid_flags = WMI_VDEV_MBSSID_FLAGS_NON_MBSSID_AP;
+++	varg.if_stats_id = ATH12K_INVAL_VDEV_STATS_ID;
+++	if (ar->pdev->cap.supported_bands & WMI_HOST_WLAN_2GHZ_CAP) {
+++		varg.chains[NL80211_BAND_2GHZ].tx = ar->num_tx_chains;
+++		varg.chains[NL80211_BAND_2GHZ].rx = ar->num_rx_chains;
+++	}
+++	if (ar->pdev->cap.supported_bands & WMI_HOST_WLAN_5GHZ_CAP) {
+++		varg.chains[NL80211_BAND_5GHZ].tx = ar->num_tx_chains;
+++		varg.chains[NL80211_BAND_5GHZ].rx = ar->num_rx_chains;
+++	}
+++	ret = ath12k_wmi_vdev_create(ar, (u8 *)mac, &varg);
+++	if (ret)
+++		goto out;
+++	ar->num_created_vdevs++;
+++	ar->allocated_vdev_map |= 1LL << id;
+++	ab->free_vdev_map &= ~(1LL << id);
+++
+++	reinit_completion(&ar->vdev_delete_done);
+++	ret = ath12k_wmi_vdev_delete(ar, id);
+++	if (ret)
+++		goto out;
+++	if (!wait_for_completion_timeout(&ar->vdev_delete_done,
+++					 ATH12K_VDEV_DELETE_TIMEOUT_HZ)) {
+++		ret = -ETIMEDOUT;
+++		goto out;
+++	}
+++	ar->num_created_vdevs--;
+++	ar->allocated_vdev_map &= ~(1LL << id);
+++	ab->free_vdev_map |= 1LL << id;
+++out:
+++	wiphy_unlock(wiphy);
+++	return ret;
+++}
+++
++ static int ath12k_awdl_rx_filter_cb(void *hw_ctx, int mode)
++ {
++ 	struct ath12k_base *ab = hw_ctx;
+diff --git a/tools/patches/ath12k-ba-window.patch b/tools/patches/ath12k-ba-window.patch
+new file mode 100644
+index 0000000..2a90ce9
+--- /dev/null
++++ b/tools/patches/ath12k-ba-window.patch
+@@ -0,0 +1,31 @@
++--- a/mac.c
+++++ b/mac.c
++@@ -3900,6 +3900,17 @@
++ 
++ 	rcu_read_unlock();
++ 
+++	{
+++		extern u32 nw_board_ba_mode(void);
+++		u32 ba_mode = nw_board_ba_mode();
+++
+++		if (ba_mode) {
+++			ret = ath12k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
+++							    WMI_VDEV_PARAM_BA_MODE, ba_mode);
+++			ath12k_info(ar->ab, "tid ba mode %u sent: %d\n", ba_mode, ret);
+++		}
+++	}
+++
++ 	/* keep this before ath12k_wmi_send_peer_assoc_cmd() */
++ 	ret = ath12k_wmi_vdev_set_param_cmd(ar, arvif->vdev_id,
++ 					    WMI_VDEV_PARAM_SET_HEMU_MODE, hemode);
++--- a/wmi.c
+++++ b/wmi.c
++@@ -7359,6 +7359,8 @@
++ 		extern int nw_awdl_mgmt_rx_hook(const u8 *frame, size_t len,
++ 						u32 freq_mhz, s8 rssi_dbm,
++ 						u64 rx_ts_us);
+++		extern void nw_tid_ba_frame(const u8 *frame, size_t len);
+++		nw_tid_ba_frame(skb->data, skb->len);
++ 		if (nw_awdl_ba_rx_hook(skb->data, skb->len, status->freq)) {
++ 			dev_kfree_skb(skb);
++ 			goto exit;
+diff --git a/tools/patches/ath12k-tid-count.patch b/tools/patches/ath12k-tid-count.patch
+new file mode 100644
+index 0000000..f08aa31
+--- /dev/null
++++ b/tools/patches/ath12k-tid-count.patch
+@@ -0,0 +1,30 @@
++--- a/wmi.c
+++++ b/wmi.c
++@@ -10112,7 +10112,13 @@
++ 			ath12k_tm_wmi_event_segmented(ab, id, skb);
++ 		else
++ 			ath12k_tm_wmi_event_unsegmented(ab, id, skb);
+++		break;
+++	case WMI_TX_DELBA_COMPLETE_EVENTID:
+++	case WMI_TX_ADDBA_COMPLETE_EVENTID: {
+++		extern void nw_tid_ba_event(int addba);
+++		nw_tid_ba_event(id == WMI_TX_ADDBA_COMPLETE_EVENTID);
++ 		break;
+++	}
++ 	default:
++ 		ath12k_dbg(ab, ATH12K_DBG_WMI, "Unknown eventid: 0x%x\n", id);
++ 		ath12k_dbg_dump(ab, ATH12K_DBG_WMI, NULL, "", skb->data, skb->len);
++--- a/wifi7/dp_tx.c
+++++ b/wifi7/dp_tx.c
++@@ -980,6 +980,11 @@
++ 		rel_status = le32_get_bits(tx_status->info0,
++ 					   HAL_WBM_COMPL_TX_INFO0_TQM_RELEASE_REASON);
++ 		dp->device_stats.tqm_rel_reason[rel_status]++;
+++		if (buf_rel_source == HAL_WBM_REL_SRC_MODULE_TQM) {
+++			extern void nw_tid_complete(u32 info0, u32 info1, u32 info2, u32 info3);
+++			nw_tid_complete(le32_to_cpu(tx_status->info0), le32_to_cpu(tx_status->info1),
+++					le32_to_cpu(tx_status->info2), le32_to_cpu(tx_status->info3));
+++		}
++ 
++ 		/* Release descriptor as soon as extracting necessary info
++ 		 * to reduce contention
+diff --git a/tools/prepare.sh b/tools/prepare.sh
+index d5e34ac..1e3a261 100644
+--- a/tools/prepare.sh
++++ b/tools/prepare.sh
+@@ -104,6 +104,11 @@ old = '\tscan_links_map = ~ahvif->links_map & ATH12K_SCAN_LINKS_MASK;\n'
+ assert s.count(old) == 1, "mac.c scan link mark"
+ s = s.replace(old, '\tif (!ahvif->links_map)\n\t\treturn 0;\n' + old, 1)
+ assert 'void nw_board_mac' in s, "mac.c include mark"
++# The last command of a radio's start lets the firmware enter its idle power save; the board can have it say no instead (nw_board.no_idle_ps).
++old = '\t\tret = ath12k_wmi_pdev_set_param(ar, WMI_PDEV_PARAM_IDLE_PS_CONFIG,\n\t\t\t\t\t\t1, pdev->pdev_id);\n'
++assert s.count(old) == 1, "mac.c idle power save mark"
++s = s.replace(old, old.replace('1, pdev->pdev_id', 'nw_board_idle_ps(), pdev->pdev_id'), 1)
++s = s.replace('void nw_board_mac(u8 *a);\n', 'void nw_board_mac(u8 *a);\nu32 nw_board_idle_ps(void);\n', 1)
+ if os.path.lexists(dst): os.remove(dst)
+ open(dst, 'w').write(s)
+ PY
+diff --git a/tools/test-stuck-reset.py b/tools/test-stuck-reset.py
+new file mode 100644
+index 0000000..78b6f4e
+--- /dev/null
++++ b/tools/test-stuck-reset.py
+@@ -0,0 +1,29 @@
++#!/usr/bin/env python3
++"""Run nw_stuck_reset from nw_wifi.c with the real ath12k structures (wfix=3)."""
++from pathlib import Path
++import subprocess
++import sys
++from source_fragments import function
++root = Path(__file__).resolve().parents[1]
++out = root / "out/stuck-reset-test"
++out.mkdir(parents=True, exist_ok=True)
++if "--prepared" not in sys.argv:
++    subprocess.run(["bash", str(root / "tools/prepare.sh")], cwd=root, check=True)
++code = """#include "lx_pci.h"
++#include "core.h"
++static unsigned fixes, queued;
++static unsigned nw_board_fixes(void) { return fixes; }
++#undef queue_work
++#define queue_work(q, w) ((void)(q), (void)(w), queued++)
++#define lx_log(...) ((void)0)
++#include <linux/mhi.h>
++static u32 waited;
++int mhi_force_rddm_mode(struct mhi_controller *mhi) { waited = mhi->timeout_ms; return -5; }
++""" + function((root / "src/nw_wifi.c").read_text(), "nw_stuck_reset") + function((root / "src/nw_wifi.c").read_text(), "nw_stuck_dump") + '#include "stuck_reset_test.c"\n'
++source = out / "t.c"; source.write_text(code)
++command = ["clang", "-std=gnu11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-strict-aliasing", "-w", "-DCONFIG_CFG80211=1", "-DCONFIG_MAC80211=1"]
++for d in ("shim/include", "include", "src", "out/pinned", "out/ath12k-src", "out/ath12k-src/wifi7", "tests"):
++    command += ["-I", str(root / d)]
++subprocess.run([*command, str(source), "-o", str(out / "t")], cwd=root, check=True)
++for arguments in ([], ["dump"]):
++    subprocess.run([str(out / "t"), *arguments], check=True)
+diff --git a/tools/test-vdev-trial.py b/tools/test-vdev-trial.py
+new file mode 100644
+index 0000000..cf3b073
+--- /dev/null
++++ b/tools/test-vdev-trial.py
+@@ -0,0 +1,45 @@
++#!/usr/bin/env python3
++"""Run ath12k_awdl_vdev_trial from the prepared mac.c on a simulated firmware (awdlt=2)."""
++from pathlib import Path
++import subprocess
++import sys
++from source_fragments import function
++root = Path(__file__).resolve().parents[1]
++out = root / "out/vdev-trial-test"
++out.mkdir(parents=True, exist_ok=True)
++if "--prepared" not in sys.argv:
++    subprocess.run(["bash", str(root / "tools/prepare.sh")], cwd=root, check=True)
++real = function((root / "out/ath12k-src/mac.c").read_text(), "ath12k_awdl_vdev_trial")
++code = """#include "lx_pci.h"
++#include "core.h"
++#include "mac.h"
++#include "wmi.h"
++#include "debug.h"
++static int locked;
++static int mock_create(struct ath12k *, u8 *, struct ath12k_wmi_vdev_create_arg *);
++static int mock_delete(struct ath12k *, u8);
++static bool mock_wait(void);
++#undef wiphy_lock
++#undef wiphy_unlock
++#undef spin_lock_bh
++#undef spin_unlock_bh
++#undef reinit_completion
++#undef wait_for_completion_timeout
++#define wiphy_lock(w) ((void)(w), locked++)
++#define wiphy_unlock(w) ((void)(w), locked--)
++#define spin_lock_bh(l) ((void)(l))
++#define spin_unlock_bh(l) ((void)(l))
++#define reinit_completion(c) ((void)(c))
++#define wait_for_completion_timeout(c, t) mock_wait()
++#define ath12k_ar_to_hw(ar) (&mock_hw)
++static struct ieee80211_hw mock_hw;
++#define ath12k_wmi_vdev_create mock_create
++#define ath12k_wmi_vdev_delete mock_delete
++""" + real + '#include "vdev_trial_test.c"\n'
++source = out / "vdev-trial-test.c"; source.write_text(code)
++command = ["clang", "-std=gnu11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-strict-aliasing", "-w",
++           "-DCONFIG_CFG80211=1", "-DCONFIG_MAC80211=1"]
++for d in ("shim/include", "include", "src", "out/pinned", "out/ath12k-src", "out/ath12k-src/wifi7", "tests"):
++    command += ["-I", str(root / d)]
++subprocess.run([*command, str(source), "-o", str(out / "t")], cwd=root, check=True)
++sys.exit(subprocess.run([str(out / "t")]).returncode)

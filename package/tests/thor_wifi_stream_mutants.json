@@ -1,0 +1,246 @@
+[
+[
+"(idr0 & (1u << 8)) || ",
+""
+],
+[
+"if ((scr0 & 0x401u) != 0x400u) return TWY_POLICY;",
+""
+],
+[
+"if (thorWifiHits (smr[i], kThorWifiSid)) conflict = true;",
+""
+],
+[
+"if (!(smr[i] & 0x80000000u)) p->slot = i; ",
+"p->slot = i; "
+],
+[
+"smr[us] != 0x80000060u || s2cr[us] != ub",
+"smr[us] != 0x80000060u"
+],
+[
+"p->bank = banks - 2u - k;",
+"p->bank = banks - 1u - k;"
+],
+[
+"if (thorWifiBankUsed (smr, s2cr, p->groups, p->bank) || p->bank == ub) continue;",
+"if (p->bank == ub) continue;"
+],
+[
+"type != 1u && type != 2u && (s2cr[i]",
+"type == 0u && (s2cr[i]"
+],
+[
+"(read (thorWifiCb (*p)) & 1u) || ",
+""
+],
+[
+" || (read (thorWifiCb (*p) + 0x58u) & kThorWifiFaults)) continue;",
+") continue;"
+],
+[
+"k < kThorWifiBankAttempts; ++k",
+"k + 1u < kThorWifiBankAttempts; ++k"
+],
+[
+"static_cast<uint32_t> (tablesPa >> 32) | (p.bank << 16);",
+"static_cast<uint32_t> (tablesPa >> 32);"
+],
+[
+"if (read (cb) != 0u) return TWY_READBACK;",
+""
+],
+[
+"read (cb + 0x24u) != hi ||",
+"false ||"
+],
+[
+"if (!thorWifiFlush (cb, read, put)) return TWY_TLB;",
+"thorWifiFlush (cb, read, put);"
+],
+[
+"if ((read (cb) & 0xe1u) != kThorWifiSctlr || (read (cb + 0x58u) & kThorWifiFaults)) return TWY_ENABLE;",
+"if ((read (cb) & 0xe1u) != kThorWifiSctlr) return TWY_ENABLE;"
+],
+[
+"if (read (0xc00u + 4u * p.slot) != p.bank) return TWY_S2CR;",
+""
+],
+[
+"if (read (0x800u + 4u * p.slot) != (0x80000000u | kThorWifiSid)) return TWY_SMR;",
+""
+],
+[
+"if (step >= 12u) write (0xc00u + 4u * p.slot, p.old[TWO_S2CR]);",
+""
+],
+[
+"if (read (0x800u + 4u * p.slot) & 0x80000000u) return TWU_STUCK;",
+""
+],
+[
+"write (cb + 0x38u, p.old[TWO_MAIR]);",
+""
+],
+[
+"write (cb, p.old[TWO_SCTLR]); ",
+""
+],
+[
+"if (now[i] != p.old[i]) left |= TWU_DIFFERS;",
+""
+],
+[
+"if (!why && !same) why = TWY_NEIGHBOUR;",
+"(void) same;"
+],
+[
+"if (after[i] != before[i]) same = false;",
+"(void) before;"
+],
+[
+"if (why) return refuse (why, w[TWR_UNDO] == 0u);",
+"if (why) return refuse (why, true);"
+],
+[
+"if (!e.timedReset ()) return refuse (TWY_WD, true);",
+""
+],
+[
+"((debug0 & 0x3fu) == 0x11u ? 0u : 8u)",
+"0u"
+],
+[
+"case 0x618: case 0x7f0: return true;",
+"case 0x618: case 0x7f0: case 0x8: return true;"
+],
+[
+"tier < kThorWifiTiers && !bytes;",
+"tier < 1u && !bytes;"
+],
+[
+"if (pa >= limit) return TWP_HIGH;\n        t.pa[i] = pa;",
+"t.pa[i] = pa;"
+],
+[
+"if (pa >= limit) return TWP_HIGH;\n    t.va[1024u + i]",
+"t.va[1024u + i]"
+],
+[
+"if (pa >= limit) return TWP_HIGH;\n    t.va[1024u + i]",
+"if (pa > limit) return TWP_HIGH;\n    t.va[1024u + i]"
+],
+[
+"    if (!pa) return TWP_NONE;\n",
+""
+],
+[
+"if ((pa & 4095u) || !run ||",
+"if (!run ||"
+],
+[
+"|| !run || (run & 4095u) ||",
+"|| (run & 4095u) ||"
+],
+[
+"|| (run & 4095u) || run > bytes - off)",
+"|| run > bytes - off)"
+],
+[
+" || run > bytes - off) return TWP_RUN;",
+") return TWP_RUN;"
+],
+[
+"page ((off + n) / 4096u, pa + n)",
+"page ((off + n) / 4096u, pa)"
+],
+[
+"t.va[i] = 0u;\n  t.va[0] = t.pa[1] | 3u;",
+"(void) 0;\n  t.va[0] = t.pa[1] | 3u;"
+],
+[
+"(kThorWifiIova >> 21) + i - 2u] = t.pa[i] | 3u;",
+"(kThorWifiIova >> 21) + i - 2u] = (t.pa[2] + (i - 2u) * 4096ull) | 3u;"
+],
+[
+"(1ull << 11) | (1ull << 10)",
+"(1ull << 10)"
+],
+[
+"if (d == (pa | attrs) && level == 3u) ++good;",
+"if ((d & ~0xfffull) == pa && level == 3u) ++good;"
+],
+[
+"if (d == (pa | attrs) && level == 3u) ++good; else ++wrong;",
+"++good;"
+],
+[
+"1u, &level) || level > 2u) ++wrong;",
+"1u, &level)) ++wrong;"
+],
+[
+"if (thorWifiWalk (t, static_cast<uint64_t> (g) << 21, 1u, &level) || level > 2u) ++wrong;",
+""
+],
+[
+"for (unsigned i = 0; i < t.count; ++i) list[n++] = t.pa[i];",
+""
+],
+[
+"if (!e.dram (list[i])) {",
+"if (false) {"
+],
+[
+"if (list[i] == list[i - 1u]) {",
+"if (false) {"
+],
+[
+"  thorWifiSort (list, n);\n",
+""
+],
+[
+"if (c + 1u < end && v[c + 1u] > v[c]) ++c;",
+""
+],
+[
+"w[TWR_MEM] |= got << (4u * tier);",
+"w[TWR_MEM] = got << (4u * tier);"
+],
+[
+"  w[TWR_MEM] |= got << 8;\n",
+""
+],
+[
+"  w[TWR_MEM] |= got << 12;\n",
+""
+],
+[
+"if (w[TWR_WALK_BAD] || w[TWR_WALK] != bytes / 4096u) return refuse (TWY_WALK, true);",
+""
+],
+[
+"  e.drop ();\n  e.clean ();",
+"  e.drop ();"
+],
+[
+"  e.drop ();\n  e.clean ();",
+"  e.clean ();"
+],
+[
+"    if (release) e.release ();\n",
+""
+],
+[
+"w[TWR_WALK_MS] = e.ms () - checked;",
+"w[TWR_WALK_MS] = 0u;"
+],
+[
+"w[TWR_KEPT] = 1u; w[TWR_MS] = e.ms () - began;",
+"w[TWR_KEPT] = 1u;"
+],
+[
+"noncached ? 0ull : 3ull << 8",
+"3ull << 8"
+]
+]

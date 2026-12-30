@@ -1,0 +1,38 @@
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -6693,10 +6693,24 @@
+ 	__atomic_store_n(&slot->seq, seq, __ATOMIC_RELEASE);
+ }
+ 
++/*
++ * S9U fps3 (E2a): time a chosen user client's external methods. The board's display probe (LegacyDisplayProbe.cpp) answers
++ * s9u_uc_want for the framebuffer user clients it saw created and adds each call's wall and on-core time per selector
++ * (s9u_uc_done, read through sysctl kern.s9u_fb). Observation only: the call, its arguments and its result are unchanged; other
++ * clients cost one weak-symbol test and one call that compares a pointer with at most 8 others.
++ */
++extern "C" bool s9u_uc_want(const IOUserClient * client) __attribute__((weak_import));
++extern "C" void s9u_uc_done(const IOUserClient * client, uint32_t selector, uint64_t wall0, uint64_t cpu0, IOReturn ret) __attribute__((weak_import));
++extern "C" uint64_t thread_get_runtime_self(void);
++__attribute__((used)) static const char s9u_uc_hook_tag[] = "S9U IOUserClient callExternalMethod timing hook v1";
++
+ IOReturn
+ IOUserClient::callExternalMethod(uint32_t selector, IOExternalMethodArguments * args)
+ {
+ 	IOReturn ret;
++	const bool s9uTimed = &s9u_uc_want && &s9u_uc_done && s9u_uc_want(this);
++	const uint64_t s9uWall = s9uTimed ? mach_absolute_time() : 0;
++	const uint64_t s9uCpu = s9uTimed ? thread_get_runtime_self() : 0;
+ 
+ 	ipcEnter(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
+ 	if (uc2022) {
+@@ -6705,6 +6719,9 @@
+ 		ret = externalMethod(selector, args);
+ 	}
+ 	ipcExit(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
++	if (s9uTimed) {
++		s9u_uc_done(this, selector, s9uWall, s9uCpu, ret);
++	}
+ 	unixnu_note_uc_call(this, selector, args, ret);
+ 
+ 	return ret;

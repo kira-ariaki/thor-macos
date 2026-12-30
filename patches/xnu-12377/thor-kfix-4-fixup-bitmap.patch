@@ -1,0 +1,66 @@
+kfix=4 (default 0, off): pages with a text fixup stay out of the code signing validation bitmap.
+
+A page in the bitmap is taken as valid after it was evicted and read again, without the step that applies the text fixups and the
+scaled timebase routine. Under memory pressure a program then runs the original code. Such pages are now validated every time.
+Problem described by board/opd2515/patches/xnu/0044 of the OPPO port; own, smaller implementation: the page never enters the bitmap.
+
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index 7ade2c6..40876f2 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -7409,6 +7409,25 @@ cs_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *k
+ 	return written;
+ }
+ 
++/*
++ * True if this page of vp is the target of a text fixup or holds the scaled timebase routine. Such a page must be validated and
++ * fixed up again after every page-in, so it never enters the validation bitmap.
++ */
++bool
++cs_text_fixup_page_wanted(struct vnode *vp, memory_object_offset_t page_offset, const void *kva)
++{
++	for (uint32_t i = 0; i < cs_text_fixup_count; i++) {
++		const struct cs_text_fixup *f = &cs_text_fixups[i];
++		if (f->offset < page_offset || f->offset + f->length > page_offset + PAGE_SIZE) {
++			continue;
++		}
++		if (vp != NULLVP && vp->v_name != NULL && strcmp(vp->v_name, f->name) == 0) {
++			return true;
++		}
++	}
++	return cs_timebase_fixup_present(page_offset, (const uint8_t *)kva, PAGE_SIZE);
++}
++
+ boolean_t
+ cs_validate_range(
+ 	struct vnode    *vp,
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+index 0946e91..6e12895 100644
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -9201,7 +9201,12 @@ vm_page_validate_cs_mapped_slow_site(
+ 
+ #if CHECK_CS_VALIDATION_BITMAP
+ 	if (page->vmp_cs_validated == VMP_CS_ALL_TRUE &&
+-	    page->vmp_cs_tainted == VMP_CS_ALL_FALSE) {
++	    page->vmp_cs_tainted == VMP_CS_ALL_FALSE
++#if __arm64__
++	    && (thor_kfix < 4 || !cs_text_fixup_page_wanted(vnode, mo_offset,
++	    (const void *)phystokv((pmap_paddr_t)VM_PAGE_GET_PHYS_PAGE(page) << PAGE_SHIFT)))
++#endif
++	    ) {
+ 		vnode_pager_cs_check_validation_bitmap(object->pager,
+ 		    mo_offset,
+ 		    CS_BITMAP_SET);
+diff --git a/osfmk/vm/vm_protos.h b/osfmk/vm/vm_protos.h
+index 7d497a8..59ff7ff 100644
+--- a/osfmk/vm/vm_protos.h
++++ b/osfmk/vm/vm_protos.h
+@@ -286,6 +286,7 @@ extern boolean_t cs_validate_range(struct vnode *vp,
+     vm_size_t size,
+     unsigned *result);
+ extern uint32_t cs_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *kva);
++extern bool cs_text_fixup_page_wanted(struct vnode *vp, memory_object_offset_t page_offset, const void *kva);
+ 
+ /*
+  * Signatures with 16 KiB hash pages on 4 KiB pages, boot argument cs-lazy=1 (bsd/kern/ubc_subr.c): an original 16 KiB

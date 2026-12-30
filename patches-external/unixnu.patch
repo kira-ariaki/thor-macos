@@ -1,0 +1,1645 @@
+diff --git a/patches/mesa/turnip-s9u-bo-cache-keep.patch b/patches/mesa/turnip-s9u-bo-cache-keep.patch
+new file mode 100644
+index 0000000..638621c
+--- /dev/null
++++ b/patches/mesa/turnip-s9u-bo-cache-keep.patch
+@@ -0,0 +1,156 @@
++diff --git a/src/freedreno/vulkan/tu_knl_darwin.cc b/src/freedreno/vulkan/tu_knl_darwin.cc
++--- a/src/freedreno/vulkan/tu_knl_darwin.cc
+++++ b/src/freedreno/vulkan/tu_knl_darwin.cc
++@@ -154,7 +154,7 @@
++ /* S9U B4b7 (measurement only): where this process's kernel calls for buffer objects come from (mac-gpu/m2vcost NOTES section 5,
++  * fix A). b4b6 measured 9.6-9.7 each of BoAlloc, BoMap, BoCpuMap and the CPU view per frame on the encoding thread, where Linux's
++  * msm path makes none in steady state. Process-wide relaxed counters, copied out by tu_darwin_bo_call_stats:
++- *   [0] layout version (1)
+++ *   [0] layout version (1; 2 with S9U bocache, which adds words 94 and 95)
++  *   [1..8] calls: BoAlloc, BoMap, BoCpuMap, the CPU view (IOConnectMapMemory64; kcost's "MapView"), BoFree, BoCpuUnmap,
++  *          IOConnectUnmapMemory64, BoImport
++  *   [9..16] the wall time of those calls in ns as the calling thread saw it (IOKit round trip included)
++@@ -166,12 +166,16 @@
++  *   [31..33] evictions by age (darwin_cache_trim), evictions by a flush, flushes after a failed allocation
++  *   [34 + 6 * source ..] per source (darwin_bo_source; 10 sources, 94 words in all): darwin_bo_init calls, cache hits,
++  *            kernel allocations, bytes asked, CPU views made (darwin_bo_map), BOs finished
+++ *   [94] S9U bocache: cache hits on a BO that had sat in the cache over a second (the one-second rule before bocache gave those back)
+++ *   [95] S9U bocache: bit 0 set once the keep rule is on (darwin_keep_read); plus 256 per small cached BO given back because the
+++ *        kept ones passed the budget (darwin_keep_budget)
++  * The two clock reads around each call add one clock read's cost per call; nothing else changes. */
++ enum : unsigned {
++    DARWIN_BO_CALL_VERSION = 0, DARWIN_BO_CALL_CALLS = 1, DARWIN_BO_CALL_NS = 9, DARWIN_BO_CALL_SIZES = 17,
++    DARWIN_BO_CALL_MISS = 25, DARWIN_BO_CALL_PENDING = 30, DARWIN_BO_CALL_EVICT = 31, DARWIN_BO_CALL_SOURCES = 34,
++    DARWIN_BO_PER_SOURCE = 6, DARWIN_BO_SOURCE_COUNT = 10,
++-   DARWIN_BO_CALL_WORDS = DARWIN_BO_CALL_SOURCES + DARWIN_BO_PER_SOURCE * DARWIN_BO_SOURCE_COUNT,
+++   DARWIN_BO_CALL_KEEP = DARWIN_BO_CALL_SOURCES + DARWIN_BO_PER_SOURCE * DARWIN_BO_SOURCE_COUNT,
+++   DARWIN_BO_CALL_WORDS = DARWIN_BO_CALL_KEEP + 2,
++ };
++ enum : unsigned {
++    DW_SLOT_ALLOC, DW_SLOT_MAP, DW_SLOT_CPU_MAP, DW_SLOT_VIEW, DW_SLOT_FREE, DW_SLOT_CPU_UNMAP, DW_SLOT_UNVIEW, DW_SLOT_IMPORT,
++@@ -259,8 +263,63 @@
++ {
++    const uint32_t n = words < DARWIN_BO_CALL_WORDS ? words : DARWIN_BO_CALL_WORDS;
++    for (uint32_t i = 0; i < n; i++)
++-      out[i] = i == DARWIN_BO_CALL_VERSION ? 1 : p_atomic_read(&darwin_bo_calls[i]);
+++      out[i] = i == DARWIN_BO_CALL_VERSION ? 2 : p_atomic_read(&darwin_bo_calls[i]);
++    return n;
+++}
+++
+++/* S9U bocache (mac-gpu/bocache NOTES): how long the BO cache keeps a small freed BO. The one-second rule (darwin_cache_trim) gave every
+++ * cached BO back 1-2 s after it entered, so the command-stream BOs a burst of render passes freed were gone before the next burst:
+++ * b4b7's WindowServer drags came every 2-10 s, the cache held 0-10 BOs when each began, and that burst asked the kernel for up to 604 new
+++ * 16/64 KiB command-stream BOs in 0.6 s (27.45 BoAlloc + BoMap + BoCpuMap + CPU view per frame, about 2.4 ms a frame). 3521 cached BOs
+++ * were given back by age in that boot against 2750 hits. Small BOs (up to 256 KiB, where Turnip's command streams start: 8 and 16 KiB,
+++ * doubling) now stay TU_DARWIN_BO_KEEP_S seconds (60), while the small ones cached together hold at most TU_DARWIN_BO_KEEP_MIB MiB (32);
+++ * past that the oldest go first. Larger BOs keep the one-second rule; a memory-pressure notification still empties the cache. Only
+++ * when a BO leaves the cache changes: it still enters only once its fence completed (darwin_reap_locked), and a hit is chosen as before.
+++ * /private/var/ngpu/debug/no-bo-keep (present when the process first trims) or TU_DARWIN_BO_KEEP=0 gives the old rule exactly.
+++ * Marker for the round gate: S9U-BOCACHE v1. */
+++struct darwin_keep_config {
+++   bool on;
+++   uint64_t max_size, budget, keep_s;
+++};
+++static struct darwin_keep_config darwin_keep;
+++static pthread_once_t darwin_keep_once = PTHREAD_ONCE_INIT;
+++static const char darwin_keep_marker[] __attribute__((used)) = "S9U-BOCACHE v1";
+++
+++static void
+++darwin_keep_read(void)
+++{
+++   const int64_t mib = debug_get_num_option("TU_DARWIN_BO_KEEP_MIB", 32), secs = debug_get_num_option("TU_DARWIN_BO_KEEP_S", 60);
+++   darwin_keep.on = access("/private/var/ngpu/debug/no-bo-keep", F_OK) != 0 && debug_get_bool_option("TU_DARWIN_BO_KEEP", true);
+++   darwin_keep.max_size = 256 * 1024;
+++   darwin_keep.budget = (uint64_t)(mib > 0 ? mib : 0) << 20;
+++   darwin_keep.keep_s = (uint64_t)(secs > 0 ? secs : 0);
+++   if (darwin_keep.on)
+++      darwin_bo_count(DARWIN_BO_CALL_KEEP + 1);
+++}
+++
+++static const struct darwin_keep_config *
+++darwin_keep_get(void)
+++{
+++   pthread_once(&darwin_keep_once, darwin_keep_read);
+++   return &darwin_keep;
+++}
+++
+++static bool
+++darwin_keep_small(const struct darwin_keep_config *keep, uint64_t size)
+++{
+++   return keep->on && size <= keep->max_size;
+++}
+++
+++/* {on, largest kept size, budget in bytes, seconds kept}; out[0] carries the marker's length in bits 8.. so the string stays linked. */
+++extern "C" __attribute__((visibility("default"))) void tu_darwin_bo_keep_config(uint64_t out[4]);
+++extern "C" __attribute__((visibility("default"))) void
+++tu_darwin_bo_keep_config(uint64_t out[4])
+++{
+++   const struct darwin_keep_config *keep = darwin_keep_get();
+++   out[0] = (uint64_t)keep->on | (uint64_t)strlen(darwin_keep_marker) << 8;
+++   out[1] = keep->max_size;
+++   out[2] = keep->budget;
+++   out[3] = keep->keep_s;
++ }
++ 
++ /* The priority the driver was last given for this process (NativeAdrenoMethodSetPriority). */
++@@ -868,6 +927,27 @@
++    return any;
++ }
++ 
+++/* S9U bocache: called under retire->lock by darwin_cache_trim when the small cached BOs hold more than the budget: the oldest small
+++ * ones (lowest stamp) go back until they hold at most the budget, or one cannot be released now (it stays for the next trim). */
+++static void
+++darwin_keep_budget(struct tu_device *dev, struct darwin_retire_state *retire, const struct darwin_keep_config *keep, uint64_t small)
+++{
+++   while (small > keep->budget) {
+++      int oldest = -1;
+++      for (unsigned i = 0; i < retire->cache_count; ++i)
+++         if (darwin_keep_small(keep, retire->cache[i].size) &&
+++             (oldest < 0 || retire->cache[i].stamp < retire->cache[oldest].stamp))
+++            oldest = (int)i;
+++      if (oldest < 0)
+++         return;
+++      const uint64_t size = retire->cache[oldest].size;
+++      if (darwin_cache_evict(dev, retire, (unsigned)oldest) != VK_SUCCESS)
+++         return;
+++      small -= size;
+++      darwin_bo_count(DARWIN_BO_CALL_KEEP + 1, 256);
+++   }
+++}
+++
++ /* Called under retire->lock: once per memory-pressure notification the whole cache goes back, and otherwise every BO not reused
++  * within a second of entering it, as freedreno's own BO cache keeps a freed BO (freedreno_bo_cache.c, fd_bo_cache_cleanup: "keep things
++  * in cache for at least 1 second", at most once a second). Without the second rule the cache held every BO the render server ever freed
++@@ -885,9 +965,20 @@
++    if (now == retire->cache_cleaned_s)
++       return;
++    retire->cache_cleaned_s = now;
++-   for (unsigned i = retire->cache_count; i-- > 0;)
++-      if (now - retire->cache[i].freed_s > 1 && darwin_cache_evict(dev, retire, i) == VK_SUCCESS)
++-         darwin_bo_count(DARWIN_BO_CALL_EVICT + 0);
+++   /* S9U bocache: a small BO stays up to keep_s seconds (darwin_keep_read); with the keep rule off this is the one-second rule. */
+++   const struct darwin_keep_config *keep = darwin_keep_get();
+++   uint64_t small = 0;   /* bytes of the small cached BOs that stay */
+++   for (unsigned i = retire->cache_count; i-- > 0;) {
+++      const uint64_t age = now - retire->cache[i].freed_s, size = retire->cache[i].size;
+++      const bool kept = darwin_keep_small(keep, size);
+++      if (age <= 1 || (kept && age <= keep->keep_s) || darwin_cache_evict(dev, retire, i) != VK_SUCCESS) {
+++         small += kept ? size : 0;
+++         continue;
+++      }
+++      darwin_bo_count(DARWIN_BO_CALL_EVICT + 0);
+++   }
+++   if (small > keep->budget)
+++      darwin_keep_budget(dev, retire, keep, small);
++ }
++ 
++ /* The process's memory-pressure source, made once: libdispatch delivers the kernel's memorystatus levels to it. */
++@@ -1054,6 +1145,8 @@
++          return swept;
++       if (reused) {
++          darwin_bo_source_count(source, 1);
+++         if ((uint64_t)(os_time_get_nano() / 1000000000) - hit.freed_s > 1)
+++            darwin_bo_count(DARWIN_BO_CALL_KEEP);   /* S9U bocache: the one-second rule had given this BO back */
++          handle = hit.handle;
++          alloc_size = hit.size;
++          iova = hit.iova;
+diff --git a/patches/mesa/turnip-s9u-bo-call-counts.patch b/patches/mesa/turnip-s9u-bo-call-counts.patch
+new file mode 100644
+index 0000000..33b3ba4
+--- /dev/null
++++ b/patches/mesa/turnip-s9u-bo-call-counts.patch
+@@ -0,0 +1,336 @@
++diff --git a/src/freedreno/vulkan/tu_knl.h b/src/freedreno/vulkan/tu_knl.h
++--- a/src/freedreno/vulkan/tu_knl.h
+++++ b/src/freedreno/vulkan/tu_knl.h
++@@ -66,6 +66,8 @@
++    /* Size of the allocation behind a cacheable BO (its size class; 0: never cached) and its GPU permissions class. */
++    uint64_t darwin_alloc_size;
++    bool darwin_read_only;
+++   /* S9U B4b7: where the allocation was asked from (tu_knl_darwin.cc darwin_bo_source), for tu_darwin_bo_call_stats. */
+++   uint8_t darwin_source;
++ #endif
++ 
++    bool implicit_sync : 1;
++diff --git a/src/freedreno/vulkan/tu_knl_darwin.cc b/src/freedreno/vulkan/tu_knl_darwin.cc
++--- a/src/freedreno/vulkan/tu_knl_darwin.cc
+++++ b/src/freedreno/vulkan/tu_knl_darwin.cc
++@@ -151,13 +151,125 @@
++    pthread_mutex_unlock(&retire->lock);
++ }
++ 
+++/* S9U B4b7 (measurement only): where this process's kernel calls for buffer objects come from (mac-gpu/m2vcost NOTES section 5,
+++ * fix A). b4b6 measured 9.6-9.7 each of BoAlloc, BoMap, BoCpuMap and the CPU view per frame on the encoding thread, where Linux's
+++ * msm path makes none in steady state. Process-wide relaxed counters, copied out by tu_darwin_bo_call_stats:
+++ *   [0] layout version (1)
+++ *   [1..8] calls: BoAlloc, BoMap, BoCpuMap, the CPU view (IOConnectMapMemory64; kcost's "MapView"), BoFree, BoCpuUnmap,
+++ *          IOConnectUnmapMemory64, BoImport
+++ *   [9..16] the wall time of those calls in ns as the calling thread saw it (IOKit round trip included)
+++ *   [17..24] kernel allocations by requested size: up to 4K, 16K, 64K, 256K, 1M, 4M, 16M, larger
+++ *   [25..29] why the BO cache did not serve an allocation: cache empty; no entry from the size to a quarter above it; only
+++ *            entries of the other GPU permission; only entries without the CPU view a zeroed BO needs; not cacheable
+++ *            (replayable, lazy, TU_DARWIN_BO_CACHE=0)
+++ *   [30] of the cacheable misses, those where a freed cacheable BO that would have fitted still waited for its fence
+++ *   [31..33] evictions by age (darwin_cache_trim), evictions by a flush, flushes after a failed allocation
+++ *   [34 + 6 * source ..] per source (darwin_bo_source; 10 sources, 94 words in all): darwin_bo_init calls, cache hits,
+++ *            kernel allocations, bytes asked, CPU views made (darwin_bo_map), BOs finished
+++ * The two clock reads around each call add one clock read's cost per call; nothing else changes. */
+++enum : unsigned {
+++   DARWIN_BO_CALL_VERSION = 0, DARWIN_BO_CALL_CALLS = 1, DARWIN_BO_CALL_NS = 9, DARWIN_BO_CALL_SIZES = 17,
+++   DARWIN_BO_CALL_MISS = 25, DARWIN_BO_CALL_PENDING = 30, DARWIN_BO_CALL_EVICT = 31, DARWIN_BO_CALL_SOURCES = 34,
+++   DARWIN_BO_PER_SOURCE = 6, DARWIN_BO_SOURCE_COUNT = 10,
+++   DARWIN_BO_CALL_WORDS = DARWIN_BO_CALL_SOURCES + DARWIN_BO_PER_SOURCE * DARWIN_BO_SOURCE_COUNT,
+++};
+++enum : unsigned {
+++   DW_SLOT_ALLOC, DW_SLOT_MAP, DW_SLOT_CPU_MAP, DW_SLOT_VIEW, DW_SLOT_FREE, DW_SLOT_CPU_UNMAP, DW_SLOT_UNVIEW, DW_SLOT_IMPORT,
+++};
+++static uint64_t darwin_bo_calls[DARWIN_BO_CALL_WORDS];
+++
+++static inline void
+++darwin_bo_count(unsigned word, uint64_t n = 1)
+++{
+++   p_atomic_add(&darwin_bo_calls[word], n);
+++}
+++
+++static inline void
+++darwin_bo_note_call(unsigned slot, uint64_t ns)
+++{
+++   darwin_bo_count(DARWIN_BO_CALL_CALLS + slot);
+++   darwin_bo_count(DARWIN_BO_CALL_NS + slot, ns);
+++}
+++
+++static inline void
+++darwin_bo_source_count(unsigned source, unsigned field, uint64_t n = 1)
+++{
+++   if (source < DARWIN_BO_SOURCE_COUNT)
+++      darwin_bo_count(DARWIN_BO_CALL_SOURCES + DARWIN_BO_PER_SOURCE * source + field, n);
+++}
+++
+++/* The source of an allocation, from the name Turnip gives it (the tu_bo_init_new callers; tu_cs_add_bo passes the stream's name):
+++ * 0 "draw cs" (a command buffer's draw stream), 1 a sub stream ("draw sub cs", "device sub cs"), 2 any other command stream (names
+++ * ending in " cs": cmd, tile store, draw epilogue, prechain, autotune fence, trace copy timestamp), 3 a suballocator (pipeline,
+++ * event, vis_stream and autotune suballoc, utrace), 4 descriptors (descriptor pool, embedded samplers), 5 a query pool,
+++ * 6 vkAllocateMemory (images and buffers alike: tu_image.cc and tu_buffer.cc make no BO, they bind memory the application
+++ * allocated), 7 a lazily allocated memory backed, 8 the device's own (global, scratch, pvtmem, tess, visibility stream,
+++ * cmd_buffer_status, pass timestamps, any other name), 9 a host import (darwin_bo_init_host). */
+++static unsigned
+++darwin_bo_source(const char *name, bool lazy)
+++{
+++   if (lazy)
+++      return 7;
+++   if (!name)
+++      return 8;
+++   const size_t n = strlen(name);
+++   if (!strncmp(name, "vkAllocateMemory", 16))
+++      return 6;
+++   if (!strcmp(name, "draw cs"))
+++      return 0;
+++   if (!strcmp(name, "draw sub cs") || !strcmp(name, "device sub cs"))
+++      return 1;
+++   if (n >= 3 && !strcmp(name + n - 3, " cs"))
+++      return 2;
+++   if (strstr(name, "suballoc") || !strcmp(name, "utrace"))
+++      return 3;
+++   if (!strcmp(name, "descriptor pool") || !strcmp(name, "embedded samplers"))
+++      return 4;
+++   if (!strcmp(name, "query pool"))
+++      return 5;
+++   return 8;
+++}
+++
+++static unsigned
+++darwin_size_bucket(uint64_t size)
+++{
+++   unsigned b = 0;
+++   for (uint64_t top = 4096; b < 7 && size > top; top <<= 2)
+++      ++b;
+++   return b;
+++}
+++
+++static int
+++darwin_bo_call_slot(uint32_t method)
+++{
+++   switch (method) {
+++   case NativeAdrenoMethodBoAlloc: return DW_SLOT_ALLOC;
+++   case NativeAdrenoMethodBoMap: return DW_SLOT_MAP;
+++   case NativeAdrenoMethodBoCpuMap: return DW_SLOT_CPU_MAP;
+++   case NativeAdrenoMethodBoFree: return DW_SLOT_FREE;
+++   case NativeAdrenoMethodBoCpuUnmap: return DW_SLOT_CPU_UNMAP;
+++   case NativeAdrenoMethodBoImport: return DW_SLOT_IMPORT;
+++   default: return -1;
+++   }
+++}
+++
+++extern "C" __attribute__((visibility("default"))) uint32_t tu_darwin_bo_call_stats(uint64_t *out, uint32_t words);
+++extern "C" __attribute__((visibility("default"))) uint32_t
+++tu_darwin_bo_call_stats(uint64_t *out, uint32_t words)
+++{
+++   const uint32_t n = words < DARWIN_BO_CALL_WORDS ? words : DARWIN_BO_CALL_WORDS;
+++   for (uint32_t i = 0; i < n; i++)
+++      out[i] = i == DARWIN_BO_CALL_VERSION ? 1 : p_atomic_read(&darwin_bo_calls[i]);
+++   return n;
+++}
+++
++ /* The priority the driver was last given for this process (NativeAdrenoMethodSetPriority). */
++ static NativeAdrenoAbiPriority dw_priority;
++ static bool dw_priority_known;
++ 
++ static kern_return_t
++-dw_call(uint32_t method, const void *in, size_t in_size, void *out,
++-        size_t out_size)
+++dw_call_io(uint32_t method, const void *in, size_t in_size, void *out,
+++           size_t out_size)
++ {
++    size_t out_bytes = out_size;
++    if (!dw.tunnel)
++@@ -174,6 +286,20 @@
++                                     out_size ? &out_bytes : NULL);
++ }
++ 
+++/* S9U B4b7: dw_call_io, with the buffer-object methods counted and timed (darwin_bo_calls). */
+++static kern_return_t
+++dw_call(uint32_t method, const void *in, size_t in_size, void *out,
+++        size_t out_size)
+++{
+++   const int slot = darwin_bo_call_slot(method);
+++   if (slot < 0)
+++      return dw_call_io(method, in, in_size, out, out_size);
+++   const uint64_t began = os_time_get_nano();
+++   const kern_return_t kr = dw_call_io(method, in, in_size, out, out_size);
+++   darwin_bo_note_call((unsigned)slot, os_time_get_nano() - began);
+++   return kr;
+++}
+++
++ /* Finds an admitted selector: the driver answers a tunnel probe (method 0xffffffff) with success for every selector the sandbox lets through. */
++ static bool
++ dw_probe_selector(void)
++@@ -595,7 +721,9 @@
++ {
++    if (*token) {
++       if (*mapping) {
+++         const uint64_t began = os_time_get_nano();
++          kern_return_t kr = IOConnectUnmapMemory64(dw.conn, *token, mach_task_self(), (mach_vm_address_t)(uintptr_t)*mapping);
+++         darwin_bo_note_call(DW_SLOT_UNVIEW, os_time_get_nano() - began);
++          if (kr != KERN_SUCCESS)
++             return retire->failure = vk_device_set_lost(&dev->vk, "deferred CPU unmap failed: 0x%x", kr);
++          *mapping = NULL;
++@@ -698,13 +826,43 @@
++    return best >= 0;
++ }
++ 
+++/* S9U B4b7: called under retire->lock when neither lookup of darwin_bo_init served a cacheable allocation. Counts why (the words
+++ * DARWIN_BO_CALL_MISS + 0..3) and whether a freed BO that would have fitted still waited for its fence (DARWIN_BO_CALL_PENDING).
+++ * Reads only. */
+++static void
+++darwin_note_miss(const struct darwin_retire_state *retire, uint64_t size, bool read_only, bool need_mapping)
+++{
+++   unsigned reason = 0;   /* the cache is empty */
+++   if (retire->cache_count) {
+++      bool fits = false, same = false;
+++      for (unsigned i = 0; i < retire->cache_count; ++i) {
+++         const struct darwin_cached_bo *e = &retire->cache[i];
+++         if (e->size < size || e->size - size > size / 4)
+++            continue;
+++         fits = true;
+++         same = same || e->read_only == read_only;
+++      }
+++      reason = !fits ? 1 : !same ? 2 : 3;
+++   }
+++   darwin_bo_count(DARWIN_BO_CALL_MISS + reason);
+++   for (unsigned i = 0; i < retire->count; ++i) {
+++      const struct darwin_retired_bo *bo = &retire->entries[(retire->head + i) % retire->capacity];
+++      if (bo->cacheable && bo->read_only == read_only && bo->size >= size && bo->size - size <= size / 4 &&
+++          (!need_mapping || bo->mapping)) {
+++         darwin_bo_count(DARWIN_BO_CALL_PENDING);
+++         return;
+++      }
+++   }
+++}
+++
++ /* Memory ran out (kernel pool or GPU range): everything cached goes back. */
++ static bool
++ darwin_cache_flush(struct tu_device *dev, struct darwin_retire_state *retire)
++ {
++    bool any = retire->cache_count != 0;
++    for (unsigned i = retire->cache_count; i-- > 0;)
++-      darwin_cache_evict(dev, retire, i);
+++      if (darwin_cache_evict(dev, retire, i) == VK_SUCCESS)
+++         darwin_bo_count(DARWIN_BO_CALL_EVICT + 1);
++    if (any)
++       ++retire->cache_stats.flushes;
++    return any;
++@@ -728,8 +886,8 @@
++       return;
++    retire->cache_cleaned_s = now;
++    for (unsigned i = retire->cache_count; i-- > 0;)
++-      if (now - retire->cache[i].freed_s > 1)
++-         darwin_cache_evict(dev, retire, i);
+++      if (now - retire->cache[i].freed_s > 1 && darwin_cache_evict(dev, retire, i) == VK_SUCCESS)
+++         darwin_bo_count(DARWIN_BO_CALL_EVICT + 0);
++ }
++ 
++ /* The process's memory-pressure source, made once: libdispatch delivers the kernel's memorystatus levels to it. */
++@@ -858,12 +1016,16 @@
++    const bool cacheable = cache_enabled && !(flags & TU_BO_ALLOC_REPLAYABLE) && !lazy_vma;
++    const bool read_only = !!(flags & TU_BO_ALLOC_GPU_READ_ONLY);
++    uint64_t alloc_size = cacheable ? darwin_size_class(size) : size;
+++   const unsigned source = darwin_bo_source(name, lazy_vma != NULL);
+++   darwin_bo_source_count(source, 0);
+++   darwin_bo_source_count(source, 3, size);
++ 
++    uint64_t iova = 0, handle = 0;
++    void *cached_mapping = NULL;
++    uint32_t cached_token = 0;
++    bool reused = false;
++    if (!cacheable) {
+++      darwin_bo_count(DARWIN_BO_CALL_MISS + 4);
++       VkResult collected = darwin_collect_retired(dev);
++       if (collected != VK_SUCCESS)
++          return collected;
++@@ -885,10 +1047,13 @@
++             reused = darwin_cache_get(retire, alloc_size, read_only, !!(flags & TU_BO_ALLOC_INTERNAL_RESOURCE), &hit);
++          }
++       }
+++      if (swept == VK_SUCCESS && !reused)
+++         darwin_note_miss(retire, alloc_size, read_only, !!(flags & TU_BO_ALLOC_INTERNAL_RESOURCE));
++       pthread_mutex_unlock(&retire->lock);
++       if (swept != VK_SUCCESS)
++          return swept;
++       if (reused) {
+++         darwin_bo_source_count(source, 1);
++          handle = hit.handle;
++          alloc_size = hit.size;
++          iova = hit.iova;
++@@ -911,6 +1076,7 @@
++          pthread_mutex_lock(&retire->lock);
++          bool any = darwin_cache_flush(dev, retire);
++          pthread_mutex_unlock(&retire->lock);
+++         darwin_bo_count(DARWIN_BO_CALL_EVICT + 2);
++          if (any)
++             continue;
++       }
++@@ -928,11 +1094,14 @@
++             pthread_mutex_lock(&retire->lock);
++             bool any = darwin_cache_flush(dev, retire);
++             pthread_mutex_unlock(&retire->lock);
+++            darwin_bo_count(DARWIN_BO_CALL_EVICT + 2);
++             if (any)
++                continue;
++          }
++          return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "BoAlloc failed: 0x%x", kr);
++       }
+++      darwin_bo_source_count(source, 2);
+++      darwin_bo_count(DARWIN_BO_CALL_SIZES + darwin_size_bucket(size));
++ 
++       NativeAdrenoAbiBoMap map = {
++          .handle = reply.handle,
++@@ -969,6 +1138,7 @@
++    bo->darwin_handle = handle;
++    bo->darwin_alloc_size = cacheable ? alloc_size : 0;
++    bo->darwin_read_only = read_only;
+++   bo->darwin_source = (uint8_t)source;
++    if (reused && cached_mapping) {
++       bo->map = cached_mapping;
++       bo->darwin_token = cached_token;
++@@ -1012,6 +1182,9 @@
++       darwin_free_iova(dev, iova, size);
++       return vk_errorf(dev, VK_ERROR_INVALID_EXTERNAL_HANDLE, "BoImport failed: 0x%x", kr);
++    }
+++   darwin_bo_source_count(9, 0);
+++   darwin_bo_source_count(9, 2);
+++   darwin_bo_source_count(9, 3, size);
++    NativeAdrenoAbiBoMap map = {.handle = reply.handle, .iova = iova, .permissions = 3u, .writeback = 0, .shareability = 2};
++    NativeAdrenoAbiBoMapReply mapped = {};
++    kr = dw_call(NativeAdrenoMethodBoMap, &map, sizeof(map), &mapped, sizeof(mapped));
++@@ -1032,6 +1205,7 @@
++    };
++    bo->darwin_handle = reply.handle;
++    bo->darwin_token = 0;
+++   bo->darwin_source = 9;
++    bo->map = pointer;
++    bo->never_unmap = true;
++    tu_dump_bo_init(dev, bo);
++@@ -1057,6 +1231,7 @@
++ static VkResult
++ darwin_bo_map(struct tu_device *dev, struct tu_bo *bo, void *placed_addr)
++ {
+++   darwin_bo_source_count(bo->darwin_source, 4);
++    NativeAdrenoAbiBoCpuMap req = {.handle = bo->darwin_handle};
++    NativeAdrenoAbiBoCpuMapReply reply = {};
++    kern_return_t kr = dw_call(NativeAdrenoMethodBoCpuMap, &req, sizeof(req), &reply, sizeof(reply));
++@@ -1072,7 +1247,9 @@
++     * view is a write-back one too: a write-combined view of a page the GPU snoops and the kernel's cacheable alias would disagree. */
++    uint32_t options = (placed_addr ? 0 : kIOMapAnywhere) |
++                       ((dw.params.flags & NativeAdrenoParamsOwnedCoherent) ? kIOMapCopybackCache : kIOMapWriteCombineCache);
+++   const uint64_t view_began = os_time_get_nano();
++    kr = IOConnectMapMemory64(dw.conn, reply.token, mach_task_self(), &address, &length, options);
+++   darwin_bo_note_call(DW_SLOT_VIEW, os_time_get_nano() - view_began);
++    if (kr != KERN_SUCCESS || !address || length < bo->size) {
++       NativeAdrenoAbiBoCpuUnmap undo = {.handle = bo->darwin_handle, .token = reply.token};
++       dw_call(NativeAdrenoMethodBoCpuUnmap, &undo, sizeof(undo), NULL, 0);
++@@ -1158,6 +1335,7 @@
++     * the VMA mutex for the same reason. */
++    const struct tu_bo gone = *bo;
++    memset(bo, 0, sizeof(*bo));
+++   darwin_bo_source_count(gone.darwin_source, 5);
++    darwin_reap_locked(dev, retire);
++    if (retire->count == retire->capacity && retire->failure == VK_SUCCESS) {
++       /* The ring grows, its records in order from the head. */
+diff --git a/patches/mesa/turnip-s9u-bo-finish-inbox.patch b/patches/mesa/turnip-s9u-bo-finish-inbox.patch
+new file mode 100644
+index 0000000..ffe972b
+--- /dev/null
++++ b/patches/mesa/turnip-s9u-bo-finish-inbox.patch
+@@ -0,0 +1,219 @@
++diff --git a/src/freedreno/vulkan/tu_knl_darwin.cc b/src/freedreno/vulkan/tu_knl_darwin.cc
++--- a/src/freedreno/vulkan/tu_knl_darwin.cc
+++++ b/src/freedreno/vulkan/tu_knl_darwin.cc
++@@ -128,6 +128,12 @@
++    uint64_t cache_bytes, cache_stamp, cache_cleaned_s;
++    uint32_t pressure_seen;
++    struct darwin_bo_cache_stats cache_stats;
+++   /* S9U enc2: records darwin_bo_finish could not put in the ring because another thread held retire->lock (darwin_inbox_push).
+++    * The next sweep moves them to the ring first (darwin_inbox_drain_locked). inbox_count is written under inbox_lock and read
+++    * without it only as a hint. */
+++   pthread_mutex_t inbox_lock;
+++   struct darwin_retired_bo *inbox;
+++   unsigned inbox_capacity, inbox_count;
++ };
++ static struct darwin_retire_state *darwin_stats_state;   /* for tu_darwin_bo_cache_stats */
++ 
++@@ -997,6 +1003,109 @@
++    });
++ }
++ 
+++/* S9U enc2: darwin_bo_finish took 3.7% of the macOS encoding thread in B4b12 (encprof), most of it while command buffers were reset
+++ * at vkBeginCommandBuffer; 2.5% was psynch_mutexwait on retire->lock, held by a sweep on another thread, which makes kernel calls
+++ * under it (WaitFence per fence, the BoFree/unmap of a release). Each finish also swept the ring twice, polling the same fences twice.
+++ * Now a finish zeroes the BO's entry, appends the record to an inbox under a lock that guards nothing but the append, and sweeps
+++ * once (the sweep moves the inbox to the ring first) only if retire->lock is free; otherwise the holder's sweep or the next one picks
+++ * it up. A record waits longer at most, never shorter: the fence rule (a BO leaves only once its captured fence completed) holds.
+++ * TU_DARWIN_BO_FINISH_INBOX=0 or /private/var/ngpu/debug/no-bo-finish-inbox: the old path. Counts: tu_darwin_bo_finish_stats.
+++ * Marker for the round gate: S9U-BOFINISH v1. */
+++static const char darwin_finish_inbox_marker[] __attribute__((used)) = "S9U-BOFINISH v1";
+++static bool darwin_finish_inbox_value;
+++static pthread_once_t darwin_finish_inbox_once = PTHREAD_ONCE_INIT;
+++/* [0] records through the inbox, [1] finishes that swept (retire->lock was free), [2] finishes that left the sweep to another,
+++ * [3] records a sweep moved from the inbox to the ring */
+++static uint64_t darwin_finish_inbox_counts[4];
+++
+++static void
+++darwin_finish_inbox_read(void)
+++{
+++   darwin_finish_inbox_value = access("/private/var/ngpu/debug/no-bo-finish-inbox", F_OK) != 0 &&
+++                               debug_get_bool_option("TU_DARWIN_BO_FINISH_INBOX", true);
+++}
+++
+++static bool
+++darwin_finish_inbox_on(void)
+++{
+++   pthread_once(&darwin_finish_inbox_once, darwin_finish_inbox_read);
+++   return darwin_finish_inbox_value;
+++}
+++
+++/* {on | marker length << 8, the four counts} */
+++extern "C" __attribute__((visibility("default"))) void tu_darwin_bo_finish_stats(uint64_t out[5]);
+++extern "C" __attribute__((visibility("default"))) void
+++tu_darwin_bo_finish_stats(uint64_t out[5])
+++{
+++   out[0] = (uint64_t)darwin_finish_inbox_on() | (uint64_t)strlen(darwin_finish_inbox_marker) << 8;
+++   for (unsigned i = 0; i < 4; ++i)
+++      out[1 + i] = p_atomic_read(&darwin_finish_inbox_counts[i]);
+++}
+++
+++/* Called under retire->lock with a full ring: doubles it, its records in order from the head. False: no memory. */
+++static bool
+++darwin_ring_grow(struct darwin_retire_state *retire)
+++{
+++   const unsigned capacity = retire->capacity ? retire->capacity * 2 : 64;
+++   struct darwin_retired_bo *entries = (struct darwin_retired_bo *)calloc(capacity, sizeof(*entries));
+++   if (!entries)
+++      return false;
+++   for (unsigned i = 0; i < retire->count; ++i)
+++      entries[i] = retire->entries[(retire->head + i) % retire->capacity];
+++   free(retire->entries);
+++   retire->entries = entries;
+++   retire->capacity = capacity;
+++   retire->head = 0;
+++   return true;
+++}
+++
+++static bool
+++darwin_inbox_push(struct darwin_retire_state *retire, const struct darwin_retired_bo *record)
+++{
+++   pthread_mutex_lock(&retire->inbox_lock);
+++   if (retire->inbox_count == retire->inbox_capacity) {
+++      const unsigned capacity = retire->inbox_capacity ? retire->inbox_capacity * 2 : 64;
+++      void *grown = realloc(retire->inbox, capacity * sizeof(*retire->inbox));
+++      if (!grown) {
+++         pthread_mutex_unlock(&retire->inbox_lock);
+++         return false;
+++      }
+++      retire->inbox = (struct darwin_retired_bo *)grown;
+++      retire->inbox_capacity = capacity;
+++   }
+++   retire->inbox[retire->inbox_count] = *record;
+++   p_atomic_set(&retire->inbox_count, retire->inbox_count + 1);
+++   pthread_mutex_unlock(&retire->inbox_lock);
+++   return true;
+++}
+++
+++/* Called under retire->lock: the inbox's records go to the end of the ring in the order they came. A record the ring cannot take
+++ * (no memory) stays in the inbox, still owned by the kernel, and the device is lost as the old path did. */
+++static void
+++darwin_inbox_drain_locked(struct tu_device *dev, struct darwin_retire_state *retire)
+++{
+++   if (!p_atomic_read(&retire->inbox_count))
+++      return;
+++   pthread_mutex_lock(&retire->inbox_lock);
+++   const unsigned n = retire->inbox_count;
+++   unsigned moved = 0;
+++   for (; moved < n; ++moved) {
+++      if (retire->count == retire->capacity && !darwin_ring_grow(retire))
+++         break;
+++      retire->entries[(retire->head + retire->count) % retire->capacity] = retire->inbox[moved];
+++      ++retire->count;
+++      ++retire->enqueued;
+++   }
+++   if (moved < n) {
+++      memmove(retire->inbox, retire->inbox + moved, (n - moved) * sizeof(*retire->inbox));
+++      if (retire->failure == VK_SUCCESS)
+++         retire->failure = vk_device_set_lost(&dev->vk, "deferred BO queue cannot grow; retaining native allocation");
+++   }
+++   p_atomic_set(&retire->inbox_count, n - moved);
+++   pthread_mutex_unlock(&retire->inbox_lock);
+++   p_atomic_add(&darwin_finish_inbox_counts[3], moved);
+++}
+++
++ /* Called under retire->lock. All fence polls are nonblocking. Failed/uncertain
++  * releases retain the record and the IOVA; a busy BO is retried by a later sweep. */
++ static VkResult
++@@ -1004,6 +1113,7 @@
++ {
++    if (retire->failure != VK_SUCCESS)
++       return retire->failure;
+++   darwin_inbox_drain_locked(dev, retire);
++    /* Cache only within this sweep. Persisting a bare 32-bit fence across sweeps
++     * could mistake a later wrapped value for an old observed completion. */
++    uint32_t completed_fence = 0, pending_fence = 0;
++@@ -1131,7 +1241,7 @@
++       VkResult swept = retire->failure;
++       reused = swept == VK_SUCCESS &&
++                darwin_cache_get(retire, alloc_size, read_only, !!(flags & TU_BO_ALLOC_INTERNAL_RESOURCE), &hit);
++-      if (swept == VK_SUCCESS && !reused && retire->count) {
+++      if (swept == VK_SUCCESS && !reused && (retire->count || p_atomic_read(&retire->inbox_count))) {
++          swept = darwin_reap_locked(dev, retire);
++          if (swept == VK_SUCCESS) {
++             darwin_cache_trim(dev, retire);
++@@ -1419,7 +1529,9 @@
++    TU_RMV(bo_destroy, dev, bo);
++ 
++    struct darwin_retire_state *retire = (struct darwin_retire_state *)dev->darwin_retire;
++-   pthread_mutex_lock(&retire->lock);
+++   const bool inbox = darwin_finish_inbox_on();
+++   if (!inbox)
+++      pthread_mutex_lock(&retire->lock);
++    /* The BO structs live in a sparse array indexed by the handle: the entry is zeroed (marked free) here, before anything can hand the
++     * handle on. A reap below may put it in the BO cache, where another thread's darwin_bo_init takes it (darwin_cache_get) and fills
++     * this same entry once retire->lock goes, or release it to the kernel (darwin_release_native), whose next BoAlloc on any thread may
++@@ -1429,20 +1541,30 @@
++    const struct tu_bo gone = *bo;
++    memset(bo, 0, sizeof(*bo));
++    darwin_bo_source_count(gone.darwin_source, 5);
++-   darwin_reap_locked(dev, retire);
++-   if (retire->count == retire->capacity && retire->failure == VK_SUCCESS) {
++-      /* The ring grows, its records in order from the head. */
++-      const unsigned capacity = retire->capacity ? retire->capacity * 2 : 64;
++-      struct darwin_retired_bo *entries = (struct darwin_retired_bo *)calloc(capacity, sizeof(*entries));
++-      if (entries) {
++-         for (unsigned i = 0; i < retire->count; ++i)
++-            entries[i] = retire->entries[(retire->head + i) % retire->capacity];
++-         free(retire->entries);
++-         retire->entries = entries;
++-         retire->capacity = capacity;
++-         retire->head = 0;
+++   if (inbox) {
+++      /* S9U enc2: zeroed above, published below: whoever moves the record to the ring (under inbox_lock) sees the zeroed entry. */
+++      pthread_mutex_lock(&dw.lock);
+++      const uint32_t fence = dw.last_fence;
+++      pthread_mutex_unlock(&dw.lock);
+++      const struct darwin_retired_bo record = {gone.darwin_handle, gone.iova, gone.darwin_alloc_size ? gone.darwin_alloc_size : gone.size,
+++                                               gone.map, gone.darwin_token, fence, gone.darwin_alloc_size != 0, gone.darwin_read_only};
+++      if (darwin_inbox_push(retire, &record)) {
+++         p_atomic_inc(&darwin_finish_inbox_counts[0]);
+++         if (pthread_mutex_trylock(&retire->lock) == 0) {
+++            p_atomic_inc(&darwin_finish_inbox_counts[1]);
+++            darwin_reap_locked(dev, retire);   /* moves the inbox, this record included, to the ring and sweeps once */
+++            pthread_mutex_unlock(&retire->lock);
+++         } else {
+++            p_atomic_inc(&darwin_finish_inbox_counts[2]);
+++         }
+++         u_rwlock_rdunlock(&dev->dma_bo_lock);
+++         return;
++       }
+++      pthread_mutex_lock(&retire->lock);   /* the inbox could not grow: the old path */
++    }
+++   darwin_reap_locked(dev, retire);
+++   if (retire->count == retire->capacity && retire->failure == VK_SUCCESS)
+++      darwin_ring_grow(retire);   /* without memory the record is not queued and the device is lost below */
++    if (retire->count < retire->capacity) {
++       pthread_mutex_lock(&dw.lock);
++       uint32_t fence = dw.last_fence;
++@@ -1913,6 +2035,12 @@
++       dw_close_connection();
++       return vk_error(dev, VK_ERROR_INITIALIZATION_FAILED);
++    }
+++   if (pthread_mutex_init(&retire->inbox_lock, NULL)) {
+++      pthread_mutex_destroy(&retire->lock);
+++      vk_free(&dev->vk.alloc, retire);
+++      dw_close_connection();
+++      return vk_error(dev, VK_ERROR_INITIALIZATION_FAILED);
+++   }
++    dev->darwin_retire = retire;
++    darwin_stats_state = retire;
++    darwin_watch_memory_pressure();
++@@ -1937,6 +2065,8 @@
++          darwin_cache_log(retire);
++       darwin_stats_state = NULL;
++       pthread_mutex_destroy(&retire->lock);
+++      pthread_mutex_destroy(&retire->inbox_lock);
+++      free(retire->inbox);
++       free(retire->entries);
++       free(retire->cache);
++       vk_free(&dev->vk.alloc, retire);
+diff --git a/patches/mesa/turnip-s9u-clip-counts.patch b/patches/mesa/turnip-s9u-clip-counts.patch
+new file mode 100644
+index 0000000..f97a60d
+--- /dev/null
++++ b/patches/mesa/turnip-s9u-clip-counts.patch
+@@ -0,0 +1,53 @@
++diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
++--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
+++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
++@@ -3914,6 +3914,19 @@
++    free(dst);
++ }
++ 
+++/* S9U pr306 counts (tu_clip_stats), for the host's telemetry: [0] render passes that reached the render-area clip, [1] those whose
+++ * render area it cut, [2] the thousands of pixels it cut from them, [3] GMEM tiles skipped as outside the render area.
+++ */
+++static uint64_t tu_clip_counts[4];
+++
+++extern "C" __attribute__((visibility("default"))) void tu_clip_stats(uint64_t out[4]);
+++extern "C" __attribute__((visibility("default"))) void
+++tu_clip_stats(uint64_t out[4])
+++{
+++   for (unsigned i = 0; i < 4; i++)
+++      out[i] = p_atomic_read(&tu_clip_counts[i]);
+++}
+++
++ template <chip CHIP>
++ static void
++ tu_cmd_render_tiles(struct tu_cmd_buffer *cmd,
++@@ -4001,8 +4014,10 @@
++                      continue;
++                } else {
++                   tu_calc_bin_visibility(cmd, tile, fdm_offsets);
++-                  if (!tile->visible_views)
+++                  if (!tile->visible_views) {
+++                     p_atomic_inc(&tu_clip_counts[3]);
++                      continue;
+++                  }
++                   tu_identity_frag_area(cmd, tile);
++                }
++ 
++@@ -4367,6 +4382,7 @@
++       debug_get_bool_option("NATIVE_TURNIP_CLIP_RENDER_AREA", true);
++    if (!clip_enabled)
++       return;
+++   p_atomic_inc(&tu_clip_counts[0]);
++ 
++    const struct tu_render_pass *pass = cmd->state.pass;
++    const struct tu_render_pass_state *rp = &cmd->state.rp;
++@@ -4454,6 +4470,9 @@
++          }
++       }
++    }
+++   p_atomic_inc(&tu_clip_counts[1]);
+++   p_atomic_add(&tu_clip_counts[2], ((uint64_t) orig.extent.width * orig.extent.height -
+++                                     (uint64_t) (ax2 - ax1) * (ay2 - ay1)) / 1000);
++ }
++ 
++ template <chip CHIP>
+diff --git a/patches/mesa/turnip-s9u-cs-keep-bos.patch b/patches/mesa/turnip-s9u-cs-keep-bos.patch
+new file mode 100644
+index 0000000..9bc5933
+--- /dev/null
++++ b/patches/mesa/turnip-s9u-cs-keep-bos.patch
+@@ -0,0 +1,236 @@
++diff --git a/src/freedreno/vulkan/tu_cs.cc b/src/freedreno/vulkan/tu_cs.cc
++--- a/src/freedreno/vulkan/tu_cs.cc
+++++ b/src/freedreno/vulkan/tu_cs.cc
++@@ -9,6 +9,12 @@
++ #include "tu_rmv.h"
++ #include "tu_suballoc.h"
++ 
+++#include <unistd.h>
+++
+++#include <mutex>
+++
+++#include "util/u_atomic.h"
+++
++ /* There is a limit to IB size supported by HW,
++  * which appears to be 0x0fffff.
++  */
++@@ -18,6 +24,129 @@
++    return MIN2(size, 0x0fffff);
++ }
++ 
+++/* S9U enc3: tu_cs_reset finished every BO but the last one, and the next recording of the same command stream allocated them again.
+++ * metal2vulkan begins a primary for each encoder (about 57 a WindowServer frame on macOS), and each begin of a reused command
+++ * buffer reset its seven command streams: tu_reset_cmd_buffer 6.1% and tu_cs_reset 4.8% of the encoding thread in B4b12
+++ * (encprof), with darwin_bo_finish/init behind them. Now a reset keeps those BOs in the stream (tu_bo_array.spare_count)
+++ * and tu_cs_reserve_space takes them back in their old order before it allocates; a kept BO only has to hold the reservation
+++ * (next_bo_size, which a reset does not lower, would refuse every BO but the last). The reuse is as safe as the BO a reset
+++ * already kept: vkResetCommandBuffer and the implicit reset of vkBeginCommandBuffer require the command buffer not to be pending
+++ * (VUID-vkResetCommandBuffer-commandBuffer-00045, VUID-vkBeginCommandBuffer-commandBuffer-00049; a secondary recorded into a
+++ * pending primary is pending too), and upstream writes the last BO again right after the reset. A BO someone else holds a
+++ * reference to (refcnt > 1) is finished as before. At most TU_S9U_CS_KEEP_BOS BOs and TU_S9U_CS_KEEP_BYTES bytes stay per array,
+++ * and TU_S9U_CS_KEEP_TOTAL bytes in the process (the command buffers metal2vulkan's spares hold, up to 4096, each keep theirs);
+++ * the rest are finished as before. TU_S9U_CS_KEEP=0 or /private/var/ngpu/debug/no-cs-keep: the old behaviour.
+++ * Counts: tu_s9u_cs_keep_stats. Marker: S9U-CSKEEP v1. */
+++static const char tu_s9u_cs_keep_marker[] __attribute__((used)) = "S9U-CSKEEP v1";
+++#define TU_S9U_CS_KEEP_BOS 16
+++#define TU_S9U_CS_KEEP_BYTES (512u * 1024u)
+++#define TU_S9U_CS_KEEP_TOTAL (32ull << 20)   /* the bo-cache-keep budget for small cached BOs */
+++/* [0] on | marker length << 8, [1] resets that kept a BO, [2] BOs kept, [3] BOs reused, [4] kept BOs finished (over the caps, held
+++ * elsewhere, too small for a request, or the stream finished), [5] bytes kept now, [6] most bytes kept at once */
+++static uint64_t tu_s9u_cs_keep_counts[7];
+++
+++static bool
+++tu_s9u_cs_keep_on(void)
+++{
+++   static std::once_flag once;
+++   static bool on;
+++   std::call_once(once, [] {
+++      const char *env = getenv("TU_S9U_CS_KEEP");
+++      on = !(env && atoi(env) == 0) && access("/private/var/ngpu/debug/no-cs-keep", F_OK) != 0;
+++   });
+++   return on;
+++}
+++
+++extern "C" __attribute__((visibility("default"))) void tu_s9u_cs_keep_stats(uint64_t out[7]);
+++extern "C" __attribute__((visibility("default"))) void
+++tu_s9u_cs_keep_stats(uint64_t out[7])
+++{
+++   /* read through a volatile pointer: a strlen folded to 13 left the marker unreferenced and --gc-sections dropped it (tablet) */
+++   const char *volatile marker = tu_s9u_cs_keep_marker;
+++   out[0] = (uint64_t) tu_s9u_cs_keep_on() | (uint64_t) strlen(marker) << 8;
+++   for (unsigned i = 1; i < 7; ++i)
+++      out[i] = p_atomic_read(&tu_s9u_cs_keep_counts[i]);
+++}
+++
+++static void
+++tu_s9u_cs_kept_bytes(int64_t delta)
+++{
+++   const uint64_t now = p_atomic_add_return(&tu_s9u_cs_keep_counts[5], (uint64_t) delta);
+++   uint64_t peak = p_atomic_read(&tu_s9u_cs_keep_counts[6]);
+++   while (now > peak) {
+++      const uint64_t seen = p_atomic_cmpxchg(&tu_s9u_cs_keep_counts[6], peak, now);
+++      if (seen == peak)
+++         break;
+++      peak = seen;
+++   }
+++}
+++
+++/* Finishes the kept BO at bos[bo_count + i] and closes the gap. */
+++static void
+++tu_s9u_cs_drop_spare(struct tu_cs *cs, struct tu_bo_array *bos, uint32_t i)
+++{
+++   struct tu_bo *bo = bos->bos[bos->bo_count + i];
+++   tu_s9u_cs_kept_bytes(-(int64_t) bo->size);
+++   p_atomic_inc(&tu_s9u_cs_keep_counts[4]);
+++   TU_RMV(resource_destroy, cs->device, bo);
+++   tu_bo_finish(cs->device, bo);
+++   memmove(&bos->bos[bos->bo_count + i], &bos->bos[bos->bo_count + i + 1],
+++           (bos->spare_count - i - 1) * sizeof(struct tu_bo *));
+++   --bos->spare_count;
+++}
+++
+++/* The next kept BO that holds `size` dwords (the reservation) becomes the stream's current BO; kept BOs before it that are too
+++ * small are finished. False: none was kept (the caller allocates). */
+++static bool
+++tu_s9u_cs_take_spare(struct tu_cs *cs, struct tu_bo_array *bos, uint32_t size)
+++{
+++   while (bos->spare_count) {
+++      struct tu_bo *bo = bos->bos[bos->bo_count];
+++      if (tu_sanitize_ib_size(bo->size / sizeof(uint32_t)) < size) {
+++         tu_s9u_cs_drop_spare(cs, bos, 0);
+++         continue;
+++      }
+++      --bos->spare_count;
+++      ++bos->bo_count;
+++      tu_s9u_cs_kept_bytes(-(int64_t) bo->size);
+++      p_atomic_inc(&tu_s9u_cs_keep_counts[3]);
+++      cs->start = cs->cur = cs->reserved_end = (uint32_t *) bo->map;
+++      cs->end = cs->start + tu_sanitize_ib_size(bo->size / sizeof(uint32_t));
+++      return true;
+++   }
+++   return false;
+++}
+++
+++/* tu_cs_reset's work on one array: the current (last) BO goes first, the BOs before it are kept after it in their order, ahead of
+++ * BOs kept by an earlier reset and not used since; then the caps. Returns whether any BO was kept. */
+++static bool
+++tu_s9u_cs_keep_reset(struct tu_cs *cs, struct tu_bo_array *bos)
+++{
+++   const uint32_t n = bos->bo_count;
+++   if (n == 0)
+++      return false;
+++   struct tu_bo *last = bos->bos[n - 1];
+++   memmove(&bos->bos[1], &bos->bos[0], (n - 1) * sizeof(struct tu_bo *));
+++   bos->bos[0] = last;
+++   bos->bo_count = 1;
+++   bos->spare_count += n - 1;
+++   for (uint32_t i = 0; i < n - 1; ++i)
+++      tu_s9u_cs_kept_bytes((int64_t) bos->bos[1 + i]->size);
+++   p_atomic_add(&tu_s9u_cs_keep_counts[2], n - 1);
+++   uint64_t bytes = 0;
+++   for (uint32_t i = 0; i < bos->spare_count;) {
+++      struct tu_bo *bo = bos->bos[1 + i];
+++      if (i >= TU_S9U_CS_KEEP_BOS || bytes + bo->size > TU_S9U_CS_KEEP_BYTES || p_atomic_read(&bo->refcnt) != 1 ||
+++          p_atomic_read(&tu_s9u_cs_keep_counts[5]) > TU_S9U_CS_KEEP_TOTAL) {
+++         tu_s9u_cs_drop_spare(cs, bos, i);
+++         continue;
+++      }
+++      bytes += bo->size;
+++      ++i;
+++   }
+++   return n > 1;
+++}
+++
++ /**
++  * Initialize a command stream.
++  */
++@@ -80,6 +209,12 @@
++ void
++ tu_cs_finish(struct tu_cs *cs)
++ {
+++   /* S9U enc3: and the BOs a reset kept (tu_s9u_cs_keep_reset) */
+++   while (cs->read_only.spare_count)
+++      tu_s9u_cs_drop_spare(cs, &cs->read_only, cs->read_only.spare_count - 1);
+++   while (cs->read_write.spare_count)
+++      tu_s9u_cs_drop_spare(cs, &cs->read_write, cs->read_write.spare_count - 1);
+++
++    for (uint32_t i = 0; i < cs->read_only.bo_count; ++i) {
++       TU_RMV(resource_destroy, cs->device, cs->read_only.bos[i]);
++       tu_bo_finish(cs->device, cs->read_only.bos[i]);
++@@ -149,6 +284,9 @@
++    assert(tu_cs_is_empty(cs));
++ 
++    struct tu_bo_array *bos = cs->writeable ? &cs->read_write : &cs->read_only;
+++   /* S9U enc3: no kept BO is left behind the one appended below (tu_cs_reserve_space took them or found them too small) */
+++   while (bos->spare_count)
+++      tu_s9u_cs_drop_spare(cs, bos, bos->spare_count - 1);
++ 
++    /* grow cs->bos if needed */
++    if (bos->bo_count == bos->bo_capacity) {
++@@ -460,7 +598,9 @@
++ 
++       /* switch to a new BO */
++       uint32_t new_size = MAX2(cs->next_bo_size, reserved_size);
++-      VkResult result = tu_cs_add_bo(cs, new_size);
+++      /* S9U enc3: a BO the last reset kept, when one holds the reservation (none are kept with the switch off) */
+++      struct tu_bo_array *spares = cs->writeable ? &cs->read_write : &cs->read_only;
+++      VkResult result = tu_s9u_cs_take_spare(cs, spares, reserved_size) ? VK_SUCCESS : tu_cs_add_bo(cs, new_size);
++       if (result != VK_SUCCESS)
++          return result;
++ 
++@@ -510,12 +650,21 @@
++       return;
++    }
++ 
++-   for (uint32_t i = 0; i + 1 < cs->read_only.bo_count; ++i) {
+++   /* S9U enc3: keep the BOs before the current one for the next recording (tu_s9u_cs_keep_reset) */
+++   const bool keep = tu_s9u_cs_keep_on();
+++   if (keep) {
+++      const bool kept_ro = tu_s9u_cs_keep_reset(cs, &cs->read_only);
+++      const bool kept_rw = tu_s9u_cs_keep_reset(cs, &cs->read_write);
+++      if (kept_ro || kept_rw)
+++         p_atomic_inc(&tu_s9u_cs_keep_counts[1]);
+++   }
+++
+++   for (uint32_t i = 0; !keep && i + 1 < cs->read_only.bo_count; ++i) {
++       TU_RMV(resource_destroy, cs->device, cs->read_only.bos[i]);
++       tu_bo_finish(cs->device, cs->read_only.bos[i]);
++    }
++ 
++-   for (uint32_t i = 0; i + 1 < cs->read_write.bo_count; ++i) {
+++   for (uint32_t i = 0; !keep && i + 1 < cs->read_write.bo_count; ++i) {
++       TU_RMV(resource_destroy, cs->device, cs->read_write.bos[i]);
++       tu_bo_finish(cs->device, cs->read_write.bos[i]);
++    }
++@@ -523,7 +672,8 @@
++    assert(!cs->writeable);
++ 
++    if (cs->read_only.bo_count) {
++-      cs->read_only.bos[0] = cs->read_only.bos[cs->read_only.bo_count - 1];
+++      if (!keep)
+++         cs->read_only.bos[0] = cs->read_only.bos[cs->read_only.bo_count - 1];
++       cs->read_only.bo_count = 1;
++ 
++       cs->start = cs->cur = cs->reserved_end = (uint32_t *) cs->read_only.bos[0]->map;
++@@ -532,7 +682,8 @@
++    }
++ 
++    if (cs->read_write.bo_count) {
++-      cs->read_write.bos[0] = cs->read_write.bos[cs->read_write.bo_count - 1];
+++      if (!keep)
+++         cs->read_write.bos[0] = cs->read_write.bos[cs->read_write.bo_count - 1];
++       cs->read_write.bo_count = 1;
++    }
++ 
++diff --git a/src/freedreno/vulkan/tu_cs.h b/src/freedreno/vulkan/tu_cs.h
++--- a/src/freedreno/vulkan/tu_cs.h
+++++ b/src/freedreno/vulkan/tu_cs.h
++@@ -75,6 +75,8 @@
++    struct tu_bo **bos;
++    uint32_t bo_count;
++    uint32_t bo_capacity;
+++   /* S9U enc3: BOs a reset kept for the next recording, at bos[bo_count .. bo_count + spare_count - 1] (tu_cs.cc) */
+++   uint32_t spare_count;
++    uint32_t *start;
++ };
++ 
+diff --git a/patches/mesa/turnip-s9u-fb-tiling-cache.patch b/patches/mesa/turnip-s9u-fb-tiling-cache.patch
+new file mode 100644
+index 0000000..283eb48
+--- /dev/null
++++ b/patches/mesa/turnip-s9u-fb-tiling-cache.patch
+@@ -0,0 +1,190 @@
++diff --git a/src/freedreno/vulkan/tu_util.cc b/src/freedreno/vulkan/tu_util.cc
++--- a/src/freedreno/vulkan/tu_util.cc
+++++ b/src/freedreno/vulkan/tu_util.cc
++@@ -7,6 +7,10 @@
++ 
++ #include <errno.h>
++ #include <stdarg.h>
+++#include <unistd.h>
+++
+++#include <atomic>
+++#include <mutex>
++ 
++ #include "util/os_file.h"
++ #include "util/os_file_notify.h"
++@@ -514,10 +518,10 @@
++       vsc->binning_useful = false;
++ }
++ 
++-void
++-tu_framebuffer_init_tiling_config(struct tu_framebuffer *fb,
++-                                  const struct tu_device *device,
++-                                  const struct tu_render_pass *pass)
+++static void
+++tu_framebuffer_init_tiling_config_uncached(struct tu_framebuffer *fb,
+++                                           const struct tu_device *device,
+++                                           const struct tu_render_pass *pass)
++ {
++    for (int gmem_layout = 0; gmem_layout < TU_GMEM_LAYOUT_COUNT; gmem_layout++) {
++       struct tu_tiling_config *tiling = &fb->tiling[gmem_layout];
++@@ -545,6 +549,160 @@
++    fb->initd_divisor = 1;
++ }
++ 
+++/* S9U enc2: the tiling of a framebuffer (tile size, VSC pipes, binning) is a pure function of the framebuffer's size, layers and
+++ * tile constraints, the pass's GMEM layouts (gmem_pixels, tile_align_w, min_cpp, num_views, has_fdm), the device info and three
+++ * debug flags. metal2vulkan makes a new VkFramebuffer for every render pass instance (render_target.rs made_framebuffer, no
+++ * framebuffer cache), and the tile-width walk took 3.3% of the macOS encoding thread (B4b12 encprof). The first divisor's result of
+++ * each GMEM layout is kept per input key; higher divisors are still derived lazily from it (tu_framebuffer_get_tiling_config).
+++ * TU_S9U_FB_TILING_CACHE=0 or /private/var/ngpu/debug/no-fb-tiling-cache: always computed (the old behaviour);
+++ * TU_S9U_FB_TILING_CACHE=2: also computed on every hit and compared field by field (mismatches counted, the first four logged).
+++ * Counts: tu_s9u_fb_tiling_stats. Marker for the round gate: S9U-FBTILING v1. */
+++static const char tu_s9u_fb_tiling_marker[] __attribute__((used)) = "S9U-FBTILING v1";
+++
+++struct tu_s9u_tiling_key {
+++   const void *info;
+++   uint32_t width, height, layers, max_tile_w, max_tile_h;
+++   uint32_t tile_align_w, min_cpp, num_views, has_fdm;
+++   uint32_t gmem_pixels[TU_GMEM_LAYOUT_COUNT];
+++   uint64_t debug;
+++};
+++
+++struct tu_s9u_tiling_entry {
+++   struct tu_s9u_tiling_key key;
+++   struct tu_tiling_config tiling[TU_GMEM_LAYOUT_COUNT];
+++};
+++
+++#define TU_S9U_TILING_ENTRIES 32
+++static struct tu_s9u_tiling_entry tu_s9u_tiling[TU_S9U_TILING_ENTRIES];
+++static unsigned tu_s9u_tiling_count, tu_s9u_tiling_next;
+++static std::mutex tu_s9u_tiling_lock;
+++/* [0] version, [1] lookups, [2] hits, [3] inserts, [4] verify mismatches, [5] mode (0 off, 1 on, 2 verify) */
+++static std::atomic<uint64_t> tu_s9u_tiling_stats[6];
+++
+++static int
+++tu_s9u_tiling_mode(void)
+++{
+++   static std::once_flag once;
+++   static int mode;
+++   std::call_once(once, [] {
+++      const char *env = getenv("TU_S9U_FB_TILING_CACHE");
+++      mode = env ? atoi(env) : 1;
+++      if (access("/private/var/ngpu/debug/no-fb-tiling-cache", F_OK) == 0)
+++         mode = 0;
+++      tu_s9u_tiling_stats[0] = 1;
+++      tu_s9u_tiling_stats[5] = (uint64_t) mode;
+++   });
+++   return mode;
+++}
+++
+++extern "C" __attribute__((visibility("default"))) void tu_s9u_fb_tiling_stats(uint64_t out[6]);
+++extern "C" __attribute__((visibility("default"))) void
+++tu_s9u_fb_tiling_stats(uint64_t out[6])
+++{
+++   tu_s9u_tiling_mode();
+++   for (unsigned i = 0; i < 6; i++)
+++      out[i] = tu_s9u_tiling_stats[i].load(std::memory_order_relaxed);
+++}
+++
+++static bool
+++tu_s9u_vsc_same(const struct tu_vsc_config *a, const struct tu_vsc_config *b)
+++{
+++   if (a->tile_count.width != b->tile_count.width || a->tile_count.height != b->tile_count.height ||
+++       a->pipe0.width != b->pipe0.width || a->pipe0.height != b->pipe0.height ||
+++       a->pipe_count.width != b->pipe_count.width || a->pipe_count.height != b->pipe_count.height ||
+++       a->binning_possible != b->binning_possible || a->binning_useful != b->binning_useful)
+++      return false;
+++   if (!a->binning_possible)
+++      return true;   /* tu_tiling_config_update_pipes writes the pipe registers only when binning is possible */
+++   return !memcmp(a->pipe_config, b->pipe_config, sizeof(a->pipe_config)) &&
+++          !memcmp(a->pipe_sizes, b->pipe_sizes, sizeof(a->pipe_sizes));
+++}
+++
+++static bool
+++tu_s9u_tiling_same(const struct tu_tiling_config *a, const struct tu_tiling_config *b, bool fdm)
+++{
+++   if (a->tile0.width != b->tile0.width || a->tile0.height != b->tile0.height || a->possible != b->possible)
+++      return false;
+++   if (!a->possible)
+++      return true;
+++   return tu_s9u_vsc_same(&a->vsc, &b->vsc) && (!fdm || tu_s9u_vsc_same(&a->fdm_offset_vsc, &b->fdm_offset_vsc));
+++}
+++
+++static void
+++tu_s9u_tiling_verify(struct tu_framebuffer *fb, const struct tu_device *device, const struct tu_render_pass *pass)
+++{
+++   struct tu_tiling_config cached[TU_GMEM_LAYOUT_COUNT];
+++   memcpy(cached, fb->tiling, sizeof(cached));
+++   tu_framebuffer_init_tiling_config_uncached(fb, device, pass);
+++   for (unsigned i = 0; i < TU_GMEM_LAYOUT_COUNT; i++) {
+++      if (tu_s9u_tiling_same(&cached[i], &fb->tiling[i], pass->has_fdm))
+++         continue;
+++      if (tu_s9u_tiling_stats[4].fetch_add(1, std::memory_order_relaxed) < 4)
+++         fprintf(stderr, "S9U-FBTILING mismatch %ux%ux%u layout %u: cached tile %ux%u computed %ux%u\n", fb->width, fb->height,
+++                 fb->layers, i, cached[i].tile0.width, cached[i].tile0.height, fb->tiling[i].tile0.width,
+++                 fb->tiling[i].tile0.height);
+++   }
+++}
+++
+++void
+++tu_framebuffer_init_tiling_config(struct tu_framebuffer *fb,
+++                                  const struct tu_device *device,
+++                                  const struct tu_render_pass *pass)
+++{
+++   const int mode = tu_s9u_tiling_mode();
+++   if (!mode) {
+++      tu_framebuffer_init_tiling_config_uncached(fb, device, pass);
+++      return;
+++   }
+++   struct tu_s9u_tiling_key key;
+++   memset(&key, 0, sizeof(key));   /* compared with memcmp: padding stays zero */
+++   key.info = device->physical_device->info;
+++   key.width = fb->width;
+++   key.height = fb->height;
+++   key.layers = fb->layers;
+++   key.max_tile_w = fb->max_tile_w_constraint;
+++   key.max_tile_h = fb->max_tile_h_constraint;
+++   key.tile_align_w = pass->tile_align_w;
+++   key.min_cpp = pass->min_cpp;
+++   key.num_views = pass->num_views;
+++   key.has_fdm = pass->has_fdm;
+++   key.debug = tu_env.debug.load(std::memory_order_acquire) &
+++               (TU_DEBUG_FORCEBIN | TU_DEBUG_NOBIN | TU_DEBUG_NO_BIN_MERGING);
+++   for (unsigned i = 0; i < TU_GMEM_LAYOUT_COUNT; i++)
+++      key.gmem_pixels[i] = pass->gmem_pixels[i];
+++   tu_s9u_tiling_stats[1].fetch_add(1, std::memory_order_relaxed);
+++   bool hit = false;
+++   {
+++      std::lock_guard<std::mutex> hold(tu_s9u_tiling_lock);
+++      for (unsigned i = 0; i < tu_s9u_tiling_count && !hit; i++) {
+++         const struct tu_s9u_tiling_entry *e = &tu_s9u_tiling[i];
+++         if (memcmp(&e->key, &key, sizeof(key)))
+++            continue;
+++         memcpy(fb->tiling, e->tiling, sizeof(e->tiling));
+++         fb->initd_divisor = 1;
+++         hit = true;
+++      }
+++   }
+++   if (hit) {
+++      tu_s9u_tiling_stats[2].fetch_add(1, std::memory_order_relaxed);
+++      if (mode == 2)
+++         tu_s9u_tiling_verify(fb, device, pass);
+++      return;
+++   }
+++   tu_framebuffer_init_tiling_config_uncached(fb, device, pass);
+++   /* TU_DEBUG_FILE may change the flags meanwhile: a result is kept only under the flags it was computed with. */
+++   if ((tu_env.debug.load(std::memory_order_acquire) & (TU_DEBUG_FORCEBIN | TU_DEBUG_NOBIN | TU_DEBUG_NO_BIN_MERGING)) != key.debug)
+++      return;
+++   std::lock_guard<std::mutex> hold(tu_s9u_tiling_lock);
+++   struct tu_s9u_tiling_entry *e = &tu_s9u_tiling[tu_s9u_tiling_next];
+++   tu_s9u_tiling_next = (tu_s9u_tiling_next + 1) % TU_S9U_TILING_ENTRIES;
+++   if (tu_s9u_tiling_count < TU_S9U_TILING_ENTRIES)
+++      tu_s9u_tiling_count++;
+++   e->key = key;
+++   memcpy(e->tiling, fb->tiling, sizeof(e->tiling));
+++   tu_s9u_tiling_stats[3].fetch_add(1, std::memory_order_relaxed);
+++}
+++
++ const struct tu_tiling_config *
++ tu_framebuffer_get_tiling_config(struct tu_framebuffer *fb,
++                                  const struct tu_device *device,
+diff --git a/patches/mesa/turnip-skip-invisible-tiles-and-clip-render-area.patch b/patches/mesa/turnip-skip-invisible-tiles-and-clip-render-area.patch
+new file mode 100644
+index 0000000..4e998c4
+--- /dev/null
++++ b/patches/mesa/turnip-skip-invisible-tiles-and-clip-render-area.patch
+@@ -0,0 +1,246 @@
++diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
++index 5d5573c..0840ddb 100644
++--- a/src/freedreno/vulkan/tu_clear_blit.cc
+++++ b/src/freedreno/vulkan/tu_clear_blit.cc
++@@ -5270,6 +5270,8 @@ tu_CmdClearAttachments(VkCommandBuffer commandBuffer,
++ {
++    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
++ 
+++   cmd->state.rp.scissor_bounds_disabled = true;
+++
++    for (uint32_t j = 0; j < attachmentCount; j++) {
++       if ((pAttachments[j].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) == 0)
++          continue;
++@@ -6165,7 +6167,7 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
++    }
++ }
++ 
++-static bool
+++bool
++ tu_attachment_store_unaligned(struct tu_cmd_buffer *cmd, uint32_t a)
++ {
++    struct tu_physical_device *phys_dev = cmd->device->physical_device;
++diff --git a/src/freedreno/vulkan/tu_clear_blit.h b/src/freedreno/vulkan/tu_clear_blit.h
++index 37942c3..f51f9dd 100644
++--- a/src/freedreno/vulkan/tu_clear_blit.h
+++++ b/src/freedreno/vulkan/tu_clear_blit.h
++@@ -103,6 +103,9 @@ tu_choose_gmem_layout(struct tu_cmd_buffer *cmd);
++ bool
++ tu_attachment_unpadded(struct tu_cmd_buffer *cmd, const struct tu_image_view *iview);
++ 
+++bool
+++tu_attachment_store_unaligned(struct tu_cmd_buffer *cmd, uint32_t a);
+++
++ /* Telemetry of the tile-memory side of GMEM loads and stores (tu_gmem_side_stats): site 0 a 3D store's source, 1 a 3D load's source,
++  * 2 a 2D store's source, 3 an input attachment read from tile memory, 4 an event blit load, 5 an event blit store (swap 0xff: the
++  * blit event's own tile side).
++diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
++index a729da1..ac3511c 100644
++--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
+++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
++@@ -4001,6 +4001,8 @@ tu_cmd_render_tiles(struct tu_cmd_buffer *cmd,
++                      continue;
++                } else {
++                   tu_calc_bin_visibility(cmd, tile, fdm_offsets);
+++                  if (!tile->visible_views)
+++                     continue;
++                   tu_identity_frag_area(cmd, tile);
++                }
++ 
++@@ -4310,6 +4312,150 @@ tu_render_mode_stats(uint64_t out[8])
++       out[i] = p_atomic_read(&tu_render_mode_counts[i]);
++ }
++ 
+++static void
+++tu_union_scissor_bounds(struct tu_render_pass_state *rp,
+++                        int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+++{
+++   if (rp->scissor_bounds_disabled || x1 >= x2 || y1 >= y2)
+++      return;
+++
+++   if (!rp->scissor_bounds_valid) {
+++      rp->scissor_min_x = x1;
+++      rp->scissor_min_y = y1;
+++      rp->scissor_max_x = x2;
+++      rp->scissor_max_y = y2;
+++      rp->scissor_bounds_valid = true;
+++   } else {
+++      rp->scissor_min_x = MIN2(rp->scissor_min_x, x1);
+++      rp->scissor_min_y = MIN2(rp->scissor_min_y, y1);
+++      rp->scissor_max_x = MAX2(rp->scissor_max_x, x2);
+++      rp->scissor_max_y = MAX2(rp->scissor_max_y, y2);
+++   }
+++}
+++
+++static void
+++tu_record_draw_scissor(struct tu_cmd_buffer *cmd)
+++{
+++   struct tu_render_pass_state *rp = &cmd->state.rp;
+++   if (rp->scissor_bounds_disabled)
+++      return;
+++
+++   /* Static pipeline scissors leave dynamic_graphics_state.vp unpopulated, and FDM/per-layer viewports transform bins per view. */
+++   if ((cmd->state.pipeline_draw_states & (1u << TU_DYNAMIC_STATE_SCISSOR)) ||
+++       cmd->state.has_fdm || cmd->state.per_layer_viewport ||
+++       cmd->vk.dynamic_graphics_state.vp.scissor_count != 1) {
+++      rp->scissor_bounds_disabled = true;
+++      return;
+++   }
+++
+++   const VkRect2D &sc = cmd->vk.dynamic_graphics_state.vp.scissors[0];
+++   const int64_t sx1 = sc.offset.x;
+++   const int64_t sy1 = sc.offset.y;
+++   const int64_t sx2 = sx1 + (int64_t) sc.extent.width;
+++   const int64_t sy2 = sy1 + (int64_t) sc.extent.height;
+++   tu_union_scissor_bounds(rp,
+++                           (int32_t) CLAMP(sx1, 0, (int64_t) INT32_MAX),
+++                           (int32_t) CLAMP(sy1, 0, (int64_t) INT32_MAX),
+++                           (int32_t) CLAMP(sx2, 0, (int64_t) INT32_MAX),
+++                           (int32_t) CLAMP(sy2, 0, (int64_t) INT32_MAX));
+++}
+++
+++static void
+++tu_clip_render_area_by_scissors(struct tu_cmd_buffer *cmd)
+++{
+++   static const bool clip_enabled =
+++      debug_get_bool_option("NATIVE_TURNIP_CLIP_RENDER_AREA", true);
+++   if (!clip_enabled)
+++      return;
+++
+++   const struct tu_render_pass *pass = cmd->state.pass;
+++   const struct tu_render_pass_state *rp = &cmd->state.rp;
+++   if (!pass || pass->subpass_count != 1 || pass->has_fdm ||
+++       pass->num_views > 1 || cmd->state.per_layer_render_area ||
+++       cmd->state.fdm_subsampled)
+++      return;
+++
+++   const struct tu_subpass *subpass = &pass->subpasses[0];
+++   if (subpass->resolve_count || subpass->unresolve_count ||
+++       subpass->custom_resolve)
+++      return;
+++
+++   if (rp->scissor_bounds_disabled || rp->drawcall_count == 0 ||
+++       rp->xfb_used || rp->has_tess ||
+++       cmd->state.occlusion_query_may_be_running ||
+++       rp->has_prim_generated_query_in_rp ||
+++       rp->has_vtx_stats_query_in_rp ||
+++       rp->has_zpass_done_sample_count_write_in_rp ||
+++       cmd->state.prim_counters_running != 0)
+++      return;
+++
+++   const VkRect2D orig = cmd->state.render_areas[0];
+++   if (orig.offset.x < 0 || orig.offset.y < 0 ||
+++       orig.extent.width == 0 || orig.extent.height == 0)
+++      return;
+++
+++   for (unsigned i = 0; i < pass->attachment_count; i++) {
+++      const struct tu_render_pass_attachment *att = &pass->attachments[i];
+++      /* Stored attachments keep prior pixels outside the scissor only when loaded and never cleared on load. */
+++      if (att->store && (!att->load || att->clear_mask))
+++         return;
+++      if (att->store_stencil && (!att->load_stencil || att->clear_mask))
+++         return;
+++   }
+++
+++   const uint32_t align_w = MAX2(cmd->device->physical_device->info->gmem_align_w, 1u);
+++   const uint32_t align_h = MAX2(cmd->device->physical_device->info->gmem_align_h, 1u);
+++   const int32_t orig_x1 = orig.offset.x;
+++   const int32_t orig_y1 = orig.offset.y;
+++   const int32_t orig_x2 = (int32_t) MIN2((int64_t) orig_x1 + orig.extent.width, (int64_t) INT32_MAX);
+++   const int32_t orig_y2 = (int32_t) MIN2((int64_t) orig_y1 + orig.extent.height, (int64_t) INT32_MAX);
+++   if (orig_x1 >= orig_x2 || orig_y1 >= orig_y2)
+++      return;
+++
+++   int32_t ix1 = orig_x1, iy1 = orig_y1, ix2 = orig_x1, iy2 = orig_y1;
+++   if (rp->scissor_bounds_valid) {
+++      ix1 = MAX2(rp->scissor_min_x, orig_x1);
+++      iy1 = MAX2(rp->scissor_min_y, orig_y1);
+++      ix2 = MIN2(rp->scissor_max_x, orig_x2);
+++      iy2 = MIN2(rp->scissor_max_y, orig_y2);
+++   }
+++
+++   int32_t ax1, ay1, ax2, ay2;
+++   if (!rp->scissor_bounds_valid || ix1 >= ix2 || iy1 >= iy2) {
+++      /* Empty effective draw region: keep one aligned non-empty granule so lazy transient attachments stay in GMEM. */
+++      ax1 = orig_x1;
+++      ay1 = orig_y1;
+++      ax2 = (int32_t) MIN2((int64_t) orig_x2, ALIGN_POT((uint64_t) orig_x1 + 1, align_w));
+++      ay2 = (int32_t) MIN2((int64_t) orig_y2, ALIGN_POT((uint64_t) orig_y1 + 1, align_h));
+++   } else {
+++      ax1 = MAX2(ix1 & ~(int32_t)(align_w - 1), orig_x1);
+++      ay1 = MAX2(iy1 & ~(int32_t)(align_h - 1), orig_y1);
+++      ax2 = (int32_t) MIN2((int64_t) orig_x2, ALIGN_POT((uint64_t) ix2, align_w));
+++      ay2 = (int32_t) MIN2((int64_t) orig_y2, ALIGN_POT((uint64_t) iy2, align_h));
+++   }
+++
+++   if (ax1 >= ax2 || ay1 >= ay2 ||
+++       (ax1 == orig_x1 && ay1 == orig_y1 && ax2 == orig_x2 && ay2 == orig_y2))
+++      return;
+++
+++   cmd->state.render_areas[0] = (VkRect2D) {
+++      { ax1, ay1 },
+++      { (uint32_t)(ax2 - ax1), (uint32_t)(ay2 - ay1) },
+++   };
+++
+++   if (cmd->state.gmem_layout == TU_GMEM_LAYOUT_FULL) {
+++      for (unsigned i = 0; i < pass->attachment_count; i++) {
+++         const struct tu_render_pass_attachment *att = &pass->attachments[i];
+++         if (!cmd->state.attachments[i] || (!att->store && !att->store_stencil))
+++            continue;
+++         if (tu_attachment_store_unaligned(cmd, i)) {
+++            cmd->state.render_areas[0] = orig;
+++            return;
+++         }
+++      }
+++   }
+++}
+++
++ template <chip CHIP>
++ void
++ tu_cmd_render(struct tu_cmd_buffer *cmd_buffer,
++@@ -4318,6 +4464,8 @@ tu_cmd_render(struct tu_cmd_buffer *cmd_buffer,
++    if (cmd_buffer->state.rp.has_tess)
++       tu6_lazy_emit_tessfactor_addr<CHIP>(cmd_buffer);
++ 
+++   tu_clip_render_area_by_scissors(cmd_buffer);
+++
++    tu_autotune::rp_key_opt rp_key = cmd_buffer->device->autotune->emit_preempt_latency_tracking_rp_hash(cmd_buffer);
++ 
++    tu_autotune::rp_ctx_t rp_ctx = NULL;
++@@ -6431,6 +6579,11 @@ tu_render_pass_state_merge(struct tu_render_pass_state *dst,
++    dst->sysmem_single_prim_mode |= src->sysmem_single_prim_mode;
++    dst->draw_cs_writes_to_cond_pred |= src->draw_cs_writes_to_cond_pred;
++    dst->shared_viewport |= src->shared_viewport;
+++   dst->scissor_bounds_disabled |= src->scissor_bounds_disabled;
+++   if (!dst->scissor_bounds_disabled && src->scissor_bounds_valid) {
+++      tu_union_scissor_bounds(dst, src->scissor_min_x, src->scissor_min_y,
+++                              src->scissor_max_x, src->scissor_max_y);
+++   }
++ 
++    dst->drawcall_bandwidth_per_sample_sum +=
++       src->drawcall_bandwidth_per_sample_sum;
++@@ -8615,6 +8768,7 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
++        (cmd->state.dirty & ~TU_CMD_DIRTY_COMPUTE_DESC_SETS)) {
++       dynamic_draw_state_dirty = tu_emit_draw_state<CHIP>(cmd);
++    }
+++   tu_record_draw_scissor(cmd);
++ 
++    /* Primitive restart value works in non-indexed draws, we have to disable
++     * prim restart for such draws since we may read stale restart index.
++diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
++index 71d4745..5f7dec8 100644
++--- a/src/freedreno/vulkan/tu_cmd_buffer.h
+++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
++@@ -326,6 +326,12 @@ struct tu_render_pass_state
++    /* Track whether conditional predicate for COND_REG_EXEC is changed in draw_cs */
++    bool draw_cs_writes_to_cond_pred;
++ 
+++   /* Bounding box of draw scissors when every draw in the pass uses one dynamic scissor. */
+++   bool scissor_bounds_valid;
+++   bool scissor_bounds_disabled;
+++   int32_t scissor_min_x, scissor_min_y;
+++   int32_t scissor_max_x, scissor_max_y;
+++
++    uint32_t drawcall_count;
++ 
++    /* The pass's heaviest fragment shader (by ir3 instruction count) and the vertices of its non-indirect draws: what the host's pass record
+diff --git a/profiles/os/macos-27.3-26C5035r/profile.toml b/profiles/os/macos-27.3-26C5035r/profile.toml
+index 9fd2f06..9537f0f 100644
+--- a/profiles/os/macos-27.3-26C5035r/profile.toml
++++ b/profiles/os/macos-27.3-26C5035r/profile.toml
+@@ -59,7 +59,7 @@
+ # com.apple.driver.AppleTopCaseDriverV2 is a codeless kext whose IOKitPersonalities bind built-in FIFO/MTP HID trackpads
+ # to AppleMultitouchDevice / AppleMultitouchTrackpadHIDEventDriver. XnuPrelink prunes its personalities targeting unprelinked
+ # kexts (such as AppleActuatorDriver and AppleUSBTopCaseDriver) so IOKit matching never stalls on absent bundles.
+-"roots" = ["com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.AppleFSCompression.AppleFSCompressionTypeDataless", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer", "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleCredentialManager", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController", "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR", "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.filesystems.hfs.kext", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily", "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust", "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.security.quarantine", "com.apple.AppleSystemPolicy", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOTimeSyncFamily", "com.apple.plugin.IOgPTPPlugin", "com.apple.driver.AppleDiskImages2", "com.apple.driver.DiskImages", "com.apple.driver.DiskImages.FileBackingStore", "com.apple.driver.DiskImages.KernelBacked", "com.apple.driver.DiskImages.RAMBackingStore", "com.apple.driver.DiskImages.ReadWriteDiskImage", "com.apple.driver.DiskImages.UDIFDiskImage", "com.apple.driver.AppleMultitouchDriver", "com.apple.iokit.IONetworkingFamily", "com.apple.iokit.IOUSBDeviceFamily", "com.apple.driver.AppleUSBXDCI", "com.apple.driver.AppleUSBDeviceMux", "com.apple.iokit.IOUSBHostFamily", "com.apple.driver.usb.AppleUSBXHCI", "com.apple.driver.usb.AppleUSBHub", "com.apple.driver.usb.AppleUSBHostCompositeDevice", "com.apple.driver.usb.IOUSBHostHIDDevice", "com.apple.iokit.IOUSBMassStorageDriver", "com.apple.iokit.IOSCSIArchitectureModelFamily", "com.apple.iokit.IOSCSIBlockCommandsDevice", "com.apple.iokit.IOBluetoothFamily", "com.apple.iokit.IO80211Family", "com.apple.iokit.EndpointSecurity", "com.apple.driver.AppleHIDKeyboard", "com.apple.driver.AppleTopCaseHIDEventDriver", "com.apple.driver.AppleInputDeviceSupport", "com.apple.iokit.IOGraphicsFamily", "com.apple.driver.driverkit.serial", "com.apple.UVCService", "com.apple.driver.AppleFDEKeyStore", "com.apple.filesystems.lifs", "com.apple.kec.Compression", "com.apple.kext.triggers", "com.apple.filesystems.smbfs", "com.apple.driver.FairPlayIOKit", "com.apple.driver.AppleTopCaseDriverV2", "!com.apple.driver.AppleOnboardSerial", "!com.apple.driver.AppleSMC", "!com.apple.driver.AppleSEPManager", "!com.apple.driver.IOSlaveProcessor"]
++"roots" = ["com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.AppleFSCompression.AppleFSCompressionTypeDataless", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer", "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleCredentialManager", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController", "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR", "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.filesystems.hfs.kext", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily", "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust", "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.security.quarantine", "com.apple.AppleSystemPolicy", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOTimeSyncFamily", "com.apple.plugin.IOgPTPPlugin", "com.apple.driver.AppleDiskImages2", "com.apple.driver.DiskImages", "com.apple.driver.DiskImages.FileBackingStore", "com.apple.driver.DiskImages.KernelBacked", "com.apple.driver.DiskImages.RAMBackingStore", "com.apple.driver.DiskImages.ReadWriteDiskImage", "com.apple.driver.DiskImages.UDIFDiskImage", "com.apple.driver.AppleMultitouchDriver", "com.apple.iokit.IONetworkingFamily", "com.apple.iokit.IOUSBDeviceFamily", "com.apple.driver.AppleUSBXDCI", "com.apple.driver.AppleUSBDeviceMux", "com.apple.iokit.IOUSBHostFamily", "com.apple.driver.usb.AppleUSBXHCI", "com.apple.driver.usb.cdc.ecm", "com.apple.driver.usb.cdc.ncm", "com.apple.driver.usb.ethernet.asix", "com.apple.driver.usb.realtek8153patcher", "com.apple.driver.usb.AppleUSBHub", "com.apple.driver.usb.AppleUSBHostCompositeDevice", "com.apple.driver.usb.IOUSBHostHIDDevice", "com.apple.iokit.IOUSBMassStorageDriver", "com.apple.iokit.IOSCSIArchitectureModelFamily", "com.apple.iokit.IOSCSIBlockCommandsDevice", "com.apple.iokit.IOBluetoothFamily", "com.apple.iokit.IO80211Family", "com.apple.iokit.EndpointSecurity", "com.apple.driver.AppleHIDKeyboard", "com.apple.driver.AppleTopCaseHIDEventDriver", "com.apple.driver.AppleInputDeviceSupport", "com.apple.iokit.IOGraphicsFamily", "com.apple.driver.driverkit.serial", "com.apple.UVCService", "com.apple.driver.AppleFDEKeyStore", "com.apple.filesystems.lifs", "com.apple.kec.Compression", "com.apple.kext.triggers", "com.apple.filesystems.smbfs", "com.apple.driver.FairPlayIOKit", "com.apple.driver.AppleTopCaseDriverV2", "!com.apple.driver.AppleOnboardSerial", "!com.apple.driver.AppleSMC", "!com.apple.driver.AppleSEPManager", "!com.apple.driver.IOSlaveProcessor"]
+ # _amfi_register_mac_policy: calls _initializeAppleMobileFileIntegrity and returns 0. AMFI __start does not
+ # register the policy; the kernel patch calls this routine early.
+ "early_security_init" = "com.apple.driver.AppleMobileFileIntegrity=0xfffffe0009840dd4"
+diff --git a/scripts/build-adreno-metal-bridge.py b/scripts/build-adreno-metal-bridge.py
+index d74095b..b7078aa 100644
+--- a/scripts/build-adreno-metal-bridge.py
++++ b/scripts/build-adreno-metal-bridge.py
+@@ -47,6 +47,9 @@ PATCHES = [ROOT / 'drivers/AdrenoMetal/bridge/patches' / name for name in [
+     '0013-runtime-m49-over-seed-audit-fixes.patch',
+     '0014-runtime-m65-compact-descriptor-pool-and-slabs.patch',
+     '0096-consumer-worker-start.patch',
++    '0015-runtime-buffer-surface-generation.patch',
++    '0099-runtime-depth-stencil-attachment-read.patch',
++    '0100-air-optional-mtlb-extended-header.patch',
+ ]]
+ 
+ 
+diff --git a/scripts/build-sheng-source-drivers.py b/scripts/build-sheng-source-drivers.py
+index f0cb6f8..70441e2 100644
+--- a/scripts/build-sheng-source-drivers.py
++++ b/scripts/build-sheng-source-drivers.py
+@@ -147,6 +147,8 @@ def main():
+         'ShengInputTransport': [(device / 'package/TouchProbe.cpp', [
+             '-I', str(ROOT / 'drivers/QcomGeniSpi'), '-I', str(device / 'drivers/ShengNovatekTouch')]),
+             (device / 'package/ButtonProbe.cpp', []),
++            (device / 'package/Gt9916Probe.cpp', []),
++            (device / 'package/gt9916_evt.c', []),
+             (ROOT / 'drivers/QcomGeniSpi/GeniSpi.c', []),
+             (device / 'drivers/ShengNovatekTouch/NvtProtocol.c', []),
+             (device / 'drivers/ShengNovatekTouch/NvtTouchCore.c', []),
+diff --git a/scripts/build-sheng-source-storage.py b/scripts/build-sheng-source-storage.py
+index 10dee17..d0c95b1 100644
+--- a/scripts/build-sheng-source-storage.py
++++ b/scripts/build-sheng-source-storage.py
+@@ -62,6 +62,33 @@ def weak_defaults(source):
+     return '\n'.join(includes + pragma + lines) + '\n'
+ 
+ 
++def ufs_root_flags(environ):
++    """The board's root partition name for ShengUfs (RootLayout.h SHENG_UFS_ROOT_PARTITION), from its defconfig:
++    CONFIG_XNU_SHENG_UFS_ROOT_PARTITION="MACOS" reaches this script as XNU_SHENG_UFS_ROOT_PARTITION (kernel.py xnu_env).
++    Unset keeps the header's default ("userdata") and the compile commands unchanged."""
++    import re
++    name = environ.get('XNU_SHENG_UFS_ROOT_PARTITION')
++    if name is None:
++        return []
++    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,35}', name):
++        raise SystemExit(f'XNU_SHENG_UFS_ROOT_PARTITION={name!r}: a GPT name of 1 to 35 letters, digits, _ . -')
++    # One argv element, no shell: the compiler sees the macro as the string literal "NAME".
++    print(f'ShengUfs root partition: {name} (-DSHENG_UFS_ROOT_PARTITION)', flush=True)
++    return [f'-DSHENG_UFS_ROOT_PARTITION="{name}"']
++
++
++def ufs_no_pmic_flags(environ):
++    """CONFIG_XNU_SHENG_UFS_NO_PMIC=y (XNU_SHENG_UFS_NO_PMIC=1): ShengUfs without any SPMI/PMIC SDAM access
++    (NativeUfs.cpp SHENG_UFS_NO_PMIC). Unset or 0 keeps the compile command unchanged."""
++    value = environ.get('XNU_SHENG_UFS_NO_PMIC')
++    if value in (None, '0'):
++        return []
++    if value != '1':
++        raise SystemExit(f'XNU_SHENG_UFS_NO_PMIC={value!r}: must be y or n in the defconfig')
++    print('ShengUfs: no PMIC/SPMI access (-DSHENG_UFS_NO_PMIC=1)', flush=True)
++    return ['-DSHENG_UFS_NO_PMIC=1']
++
++
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('--tree', type=Path, default=ROOT)
+@@ -234,7 +261,9 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
+     for source in sources:
+         record = (bsd if source.name in bsd_sources else c) if source.suffix == '.c' else cpp
+         output = out / (source.stem + '.o')
+-        command = build.compile_command(record, source, output, includes, flags)
++        command = build.compile_command(record, source, output, includes,
++                                        flags + (ufs_root_flags(os.environ) + ufs_no_pmic_flags(os.environ)
++                                                 if source.name == 'NativeUfs.cpp' else []))
+         if source == base:
+             command.append('-Wno-error')
+         result = subprocess.run(command, cwd=record['directory'], text=True,
+diff --git a/scripts/rust-pac-rewrite.py b/scripts/rust-pac-rewrite.py
+index 04ab243..9942a7a 100755
+--- a/scripts/rust-pac-rewrite.py
++++ b/scripts/rust-pac-rewrite.py
+@@ -446,6 +446,48 @@ def verify_tail_call_br(
+     return None
+ 
+ 
++def verify_outlined_call_thunk(
++    data: bytes | bytearray,
++    pc: int,
++    reg: int,
++    sym_start: int,
++    sym_end: int,
++    sym_name: str,
++    text_lo: int,
++    text_hi: int,
++    vmaddr: int,
++    fileoff: int,
++) -> bool:
++    """`br X[reg]`, reg 18..28, as the last instruction of a straight-line outlined function that is entered only by `bl`.
++
++    The outliner may leave the callee pointer in a callee-saved register that the caller loaded. Entry by `bl` makes the `br` a call
++    that returns to the caller; a jump-table dispatch is never reached that way. Any other direct branch into the function refuses.
++    """
++    if 'OUTLINED_FUNCTION_' not in sym_name or not 18 <= reg <= 28 or pc + 4 != sym_end:
++        return False
++    for cur in range(sym_start, pc, 4):
++        w = read_word(data, cur, vmaddr, fileoff)
++        if is_ctrl_barrier(w) or (w & 0x7E000000) == 0x34000000 or not is_definitely_non_writing(w, reg):
++            return False
++    calls = 0
++    for cur in range(text_lo, text_hi - 3, 4):
++        w = read_word(data, cur, vmaddr, fileoff)
++        if (w & 0x7C000000) == 0x14000000:  # B/BL
++            tgt = cur + (_sxt(w & 0x3FFFFFF, 26) << 2)
++        elif (w & 0xFF000000) == 0x54000000 or (w & 0x7E000000) == 0x34000000:  # B.cond, CBZ/CBNZ
++            tgt = cur + (_sxt((w >> 5) & 0x7FFFF, 19) << 2)
++        elif (w & 0x7E000000) == 0x36000000:  # TBZ/TBNZ
++            tgt = cur + (_sxt((w >> 5) & 0x3FFF, 14) << 2)
++        else:
++            continue
++        if not sym_start <= tgt < sym_end:
++            continue
++        if (w & 0xFC000000) != 0x94000000 or tgt != sym_start:
++            return False
++        calls += 1
++    return calls > 0
++
++
+ def rewrite_image_bytes(
+     data: bytearray,
+     symbols: list[tuple[int, int, int, str]],
+@@ -495,7 +537,8 @@ def rewrite_image_bytes(
+                         f'FAIL-CLOSED: unverified jump-table-like add+br x{reg} at {pc:#x} in {name}'
+                     )
+                 tc_reason = verify_tail_call_br(data, pc, reg, address, name, vmaddr, fileoff)
+-                if tc_reason is None:
++                if tc_reason is None and not verify_outlined_call_thunk(
++                        data, pc, reg, address, sym_end, name, text_lo, text_hi, vmaddr, fileoff):
+                     raise RuntimeError(
+                         f'FAIL-CLOSED: unclassified br x{reg} at {pc:#x} in {name} [{address:#x}..{sym_end:#x})'
+                     )
+diff --git a/scripts/unixnu/devicetree.py b/scripts/unixnu/devicetree.py
+index 758880e..8f3435c 100644
+--- a/scripts/unixnu/devicetree.py
++++ b/scripts/unixnu/devicetree.py
+@@ -365,6 +365,10 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
+     # also counts the whole pages of a verified input inside the window as usable memory.
+     if options.get('loader_inputs'):
+         chosen.append(('darwinboot-loader-inputs', bytes(64)))
++    # A record DarwinBoot fills with a buffer it reserves below 4 GiB for a display the kernel does not manage (base, size; u64
++    # little-endian; zero unless the final memory map shows it as loader data outside the window and every kept range).
++    if options.get('bdisp_buffer'):
++        chosen.append(('darwinboot-bdisp-buffer', bytes(16)))
+     # A table DarwinBoot fills with the largest runs of free memory outside the window (a DRAM bank too far from it for the
+     # kernel's page array), for a kernel that adopts it as VM memory or a driver that manages memory of its own.
+     if options.get('owned_memory_outside_ranges'):

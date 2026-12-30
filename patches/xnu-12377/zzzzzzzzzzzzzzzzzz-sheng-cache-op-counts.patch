@@ -1,0 +1,289 @@
+S9U mac57: count the data cache maintenance of osfmk/arm/caches.c (the whole-cache set/way operations and the range ones) per CPU,
+and keep the CPU, time and five unslid return addresses of the 32 most recent whole-cache calls; sysctl machdep.sheng_cache reports
+them with CLIDR/CTR/CCSIDR and cache_info(). Counting only: every maintenance operation runs as before.
+
+--- a/osfmk/arm/caches.c
++++ b/osfmk/arm/caches.c
+@@ -57,6 +57,136 @@
+ 
+ TUNABLE(bool, up_style_idle_exit, "up_style_idle_exit", false);
+ 
++/*
++ * S9U: how often this kernel maintains the whole data cache by set/way (FlushPoC_Dcache and CleanPoC_Dcache walk every set
++ * and way of every level up to the LoC) and from where, beside the range maintenance below. Counted per CPU; the most recent
++ * whole-cache calls keep their CPU, time and five return addresses (unslid). sysctl machdep.sheng_cache reports them with the
++ * cache geometry (bsd/dev/arm64/sysctl.c). Counting only: the maintenance itself is unchanged.
++ */
++#include <kern/backtrace.h>
++#include <kern/startup.h>
++#include <kern/thread.h>
++#include <mach/vm_param.h>
++#include <os/atomic_private.h>
++
++enum {
++	SHENG_CACHE_SYSCALL_WHOLE, SHENG_CACHE_IOFLUSH_WHOLE, SHENG_CACHE_IOSTORE_WHOLE, SHENG_CACHE_SYNC_PAGE_WHOLE,
++	SHENG_CACHE_FLUSH, SHENG_CACHE_CLEAN, SHENG_CACHE_SHUTDOWN, SHENG_CACHE_FLUSH_WIMG,
++	SHENG_CACHE_IDLE_POU, SHENG_CACHE_FLUSH_RANGE, SHENG_CACHE_CLEAN_RANGE, SHENG_CACHE_SYSCALL_RANGE,
++	SHENG_CACHE_IOFLUSH_RANGE, SHENG_CACHE_IOSTORE_RANGE, SHENG_CACHE_SYNC_PAGE_RANGE, SHENG_CACHE_RANGE_KIB,
++	SHENG_CACHE_SITES
++};
++#define SHENG_CACHE_WHOLE_SITES 8       /* the sites before this one maintain the whole data cache outside idle */
++#define SHENG_CACHE_RING 32
++#define SHENG_CACHE_CPUS 8
++
++static struct {
++	uint64_t n[SHENG_CACHE_SITES];
++} __attribute__((aligned(128))) sheng_cache_ops[SHENG_CACHE_CPUS];
++
++struct sheng_cache_event {
++	uint64_t time;
++	uint32_t site, cpu;
++	uint64_t pc[5];
++};
++static struct sheng_cache_event sheng_cache_ring[SHENG_CACHE_RING];
++static uint64_t sheng_cache_ring_next;
++
++struct sheng_cache_snapshot {
++	uint32_t version, size, ncpu, ring;
++	uint64_t ops[SHENG_CACHE_SITES];               /* summed over CPUs */
++	uint64_t whole_by_cpu[SHENG_CACHE_CPUS];       /* the whole-cache sites, per CPU */
++	uint64_t idle_by_cpu[SHENG_CACHE_CPUS];
++	uint64_t clidr, ctr, ccsidr[4];                /* CCSIDR for CSSELR 0 (L1 D), 1 (L1 I), 2 (L2), 4 (L3) */
++	uint32_t bulk, l2size, dsize, linesz;          /* cache_info(): c_bulksize_op, c_l2size, c_dsize, c_linesz */
++	uint64_t ring_next, now;
++	struct sheng_cache_event events[SHENG_CACHE_RING];
++};
++
++/* The plugin (calib57.c c57KSnap) reads this layout byte for byte. */
++_Static_assert(sizeof(struct sheng_cache_event) == 56, "sheng_cache_event layout");
++_Static_assert(sizeof(struct sheng_cache_snapshot) == 2144, "sheng_cache_snapshot layout");
++
++size_t sheng_cache_snapshot(void *out, size_t len);
++static void sheng_cache_note(unsigned int site, uint64_t kib) __attribute__((noinline));
++
++static void
++sheng_cache_note(unsigned int site, uint64_t kib)
++{
++	const int cpu = cpu_number();
++	if (cpu < 0 || cpu >= SHENG_CACHE_CPUS || site >= SHENG_CACHE_SITES) {
++		return;
++	}
++	os_atomic_inc(&sheng_cache_ops[cpu].n[site], relaxed);
++	if (kib) {
++		os_atomic_add(&sheng_cache_ops[cpu].n[SHENG_CACHE_RANGE_KIB], kib, relaxed);
++	}
++	if (site >= SHENG_CACHE_WHOLE_SITES) {
++		return;
++	}
++	uintptr_t bt[6] = {0};
++	unsigned int got = 0;
++	/* No thread (and so no stack bounds) before early boot; backtrace() stops by itself on an interrupt stack. */
++	if (startup_phase >= STARTUP_SUB_EARLY_BOOT && current_thread() != THREAD_NULL) {
++		got = backtrace(bt, 6, NULL, NULL);
++	}
++	const uint64_t slot = os_atomic_inc_orig(&sheng_cache_ring_next, relaxed) % SHENG_CACHE_RING;
++	struct sheng_cache_event *e = &sheng_cache_ring[slot];
++	e->time = mach_absolute_time();
++	e->site = site;
++	e->cpu = (uint32_t)cpu;
++	for (unsigned int i = 0; i < 5; i++) {
++		e->pc[i] = (i + 1 < got) ? (uint64_t)VM_KERNEL_UNSLIDE(bt[i + 1]) : 0;
++	}
++}
++
++size_t
++sheng_cache_snapshot(void *out, size_t len)
++{
++	struct sheng_cache_snapshot *s = (struct sheng_cache_snapshot *)out;
++	if (s == NULL || len < sizeof(*s)) {
++		return sizeof(*s);
++	}
++	bzero(s, sizeof(*s));
++	s->version = 57;
++	s->size = (uint32_t)sizeof(*s);
++	s->ncpu = real_ncpus;
++	s->ring = SHENG_CACHE_RING;
++	for (unsigned int c = 0; c < SHENG_CACHE_CPUS; c++) {
++		for (unsigned int i = 0; i < SHENG_CACHE_SITES; i++) {
++			const uint64_t v = os_atomic_load(&sheng_cache_ops[c].n[i], relaxed);
++			s->ops[i] += v;
++			if (i < SHENG_CACHE_WHOLE_SITES) {
++				s->whole_by_cpu[c] += v;
++			} else if (i == SHENG_CACHE_IDLE_POU) {
++				s->idle_by_cpu[c] = v;
++			}
++		}
++	}
++	static const uint64_t level[4] = {0, 1, 2, 4};
++	const boolean_t enabled = ml_set_interrupts_enabled(FALSE);
++	uint64_t v, saved;
++	__asm__ volatile ("mrs %0, CLIDR_EL1" : "=r"(v));
++	s->clidr = v;
++	__asm__ volatile ("mrs %0, CTR_EL0" : "=r"(v));
++	s->ctr = v;
++	__asm__ volatile ("mrs %0, CSSELR_EL1" : "=r"(saved));
++	for (unsigned int i = 0; i < 4; i++) {
++		__asm__ volatile ("msr CSSELR_EL1, %1\n\tisb\n\tmrs %0, CCSIDR_EL1" : "=r"(v) : "r"(level[i]) : "memory");
++		s->ccsidr[i] = v;
++	}
++	__asm__ volatile ("msr CSSELR_EL1, %0\n\tisb" : : "r"(saved) : "memory");
++	ml_set_interrupts_enabled(enabled);
++	s->bulk = cache_info()->c_bulksize_op;
++	s->l2size = cache_info()->c_l2size;
++	s->dsize = cache_info()->c_dsize;
++	s->linesz = cache_info()->c_linesz;
++	s->ring_next = os_atomic_load(&sheng_cache_ring_next, relaxed);
++	s->now = mach_absolute_time();
++	memcpy(s->events, sheng_cache_ring, sizeof(s->events));
++	return sizeof(*s);
++}
++
+ void
+ flush_dcache(
+ 	vm_offset_t addr,
+@@ -68,6 +198,7 @@
+ 	addr64_t        paddr;
+ 	vm_size_t       count;
+ 
++	sheng_cache_note(SHENG_CACHE_FLUSH_RANGE, length >> 10);
+ 	while (length > 0) {
+ 		if (phys) {
+ 			count = length;
+@@ -102,6 +233,7 @@
+ 	addr64_t        paddr;
+ 	vm_size_t       count;
+ 
++	sheng_cache_note(SHENG_CACHE_CLEAN_RANGE, length >> 10);
+ 	while (length > 0) {
+ 		if (phys) {
+ 			count = length;
+@@ -131,11 +263,13 @@
+ 	unsigned length)
+ {
+ 	if ((cache_info()->c_bulksize_op != 0) && (length >= (cache_info()->c_bulksize_op))) {
++		sheng_cache_note(SHENG_CACHE_SYSCALL_WHOLE, 0);
+ 		FlushPoC_Dcache();
+ 		if (getCpuDatap()->cpu_cache_dispatch != NULL) {
+ 			getCpuDatap()->cpu_cache_dispatch(getCpuDatap()->cpu_id, CacheCleanFlush, 0x0UL, 0x0UL);
+ 		}
+ 	} else {
++		sheng_cache_note(SHENG_CACHE_SYSCALL_RANGE, length >> 10);
+ 		FlushPoC_DcacheRegion((vm_offset_t) va, length);
+ 	}
+ 	return;
+@@ -151,6 +285,7 @@
+ 	cpu_data_t *cpu_data_ptr = getCpuDatap();
+ 
+ 	if ((cache_info()->c_bulksize_op != 0) && (remaining >= (cache_info()->c_bulksize_op))) {
++		sheng_cache_note(SHENG_CACHE_IOFLUSH_WHOLE, 0);
+ 		FlushPoC_Dcache();
+ 		if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+ 			cpu_data_ptr->cpu_cache_dispatch(cpu_data_ptr->cpu_id, CacheCleanFlush, 0x0UL, 0x0UL);
+@@ -162,6 +297,8 @@
+ 		vm_size_t       count;
+ 		unsigned int    wimg_bits, index;
+ 
++		sheng_cache_note(SHENG_CACHE_IOFLUSH_RANGE, size >> 10);
++
+ 		while (size > 0) {
+ 			if (isphysmem(paddr)) {
+ 				count = size;
+@@ -212,6 +349,7 @@
+ 	}
+ 
+ 	if ((cache_info()->c_bulksize_op != 0) && (remaining >= (cache_info()->c_bulksize_op))) {
++		sheng_cache_note(SHENG_CACHE_IOSTORE_WHOLE, 0);
+ 		CleanPoC_Dcache();
+ 		if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+ 			cpu_data_ptr->cpu_cache_dispatch(cpu_data_ptr->cpu_id, CacheClean, 0x0UL, 0x0UL);
+@@ -222,6 +360,8 @@
+ 		vm_size_t       count;
+ 		unsigned int    wimg_bits, index;
+ 
++		sheng_cache_note(SHENG_CACHE_IOSTORE_RANGE, size >> 10);
++
+ 		while (size > 0) {
+ 			if (isphysmem(paddr)) {
+ 				count = size;
+@@ -262,8 +402,10 @@
+ 
+ 	if (isphysmem(paddr)) {
+ 		vm_offset_t     vaddr = phystokv(paddr);
++		sheng_cache_note(SHENG_CACHE_SYNC_PAGE_RANGE, PAGE_SIZE >> 10);
+ 		InvalidatePoU_IcacheRegion(vaddr, PAGE_SIZE);
+ 	} else {
++		sheng_cache_note(SHENG_CACHE_SYNC_PAGE_WHOLE, 0);
+ 		FlushPoC_Dcache();
+ 		InvalidatePoU_Icache();
+ 	};
+@@ -295,6 +437,7 @@
+ {
+ 	cpu_data_t      *cpu_data_ptr = getCpuDatap();
+ 
++	sheng_cache_note(SHENG_CACHE_FLUSH, 0);
+ 	FlushPoC_Dcache();
+ 
+ 	if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+@@ -308,6 +451,7 @@
+ {
+ 	cpu_data_t      *cpu_data_ptr = getCpuDatap();
+ 
++	sheng_cache_note(SHENG_CACHE_CLEAN, 0);
+ 	CleanPoC_Dcache();
+ 
+ 	if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+@@ -321,6 +465,7 @@
+ {
+ 	cpu_data_t      *cpu_data_ptr = getCpuDatap();
+ 
++	sheng_cache_note(SHENG_CACHE_SHUTDOWN, 0);
+ 	CleanPoC_Dcache();
+ 
+ 	if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+@@ -338,6 +483,7 @@
+ 	void)
+ {
+ 	platform_cache_disable();
++	sheng_cache_note(SHENG_CACHE_IDLE_POU, 0);
+ 
+ 	/*
+ 	 * If we're only using a single CPU, just write back any
+@@ -372,6 +518,7 @@
+ 	__unused unsigned int new_wimg
+ 	)
+ {
++	sheng_cache_note(SHENG_CACHE_FLUSH_WIMG, 0);
+ 	FlushPoC_Dcache();
+ 	if (getCpuDatap()->cpu_cache_dispatch != NULL) {
+ 		getCpuDatap()->cpu_cache_dispatch(getCpuDatap()->cpu_id, CacheCleanFlush, 0x0UL, 0x0UL);
+--- a/bsd/dev/arm64/sysctl.c
++++ b/bsd/dev/arm64/sysctl.c
+@@ -121,6 +121,28 @@
+ 	return SYSCTL_OUT(req, &return_value, sizeof(return_value));
+ }
+ 
++/* S9U: the data cache maintenance counts of osfmk/arm/caches.c and the cache geometry (sheng_cache_snapshot). */
++extern size_t sheng_cache_snapshot(void *out, size_t len);
++
++static int
++sysctl_sheng_cache SYSCTL_HANDLER_ARGS
++{
++#pragma unused(arg1, arg2, oidp)
++	const size_t need = sheng_cache_snapshot(NULL, 0);
++	void *buf = kalloc_data(need, Z_WAITOK | Z_ZERO);
++	if (buf == NULL) {
++		return ENOMEM;
++	}
++	const size_t got = sheng_cache_snapshot(buf, need);
++	int error = SYSCTL_OUT(req, buf, got);
++	kfree_data(buf, need);
++	return error;
++}
++
++SYSCTL_PROC(_machdep, OID_AUTO, sheng_cache,
++    CTLFLAG_RD | CTLTYPE_OPAQUE | CTLFLAG_LOCKED,
++    0, 0, sysctl_sheng_cache, "S", "S9U: data cache maintenance counts and cache geometry");
++
+ SYSCTL_PROC(_machdep, OID_AUTO, timebase_traps,
+     CTLFLAG_RD | CTLTYPE_QUAD | CTLFLAG_LOCKED,
+     0, 0, sysctl_timebase_traps, "Q",

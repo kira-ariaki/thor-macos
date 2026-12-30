@@ -1,0 +1,150 @@
+[
+ [
+  "    if (req->newptr) return EPERM;\n",
+  ""
+ ],
+ [
+  "    if (kauth_cred_getuid(kauth_cred_get()) != 0) return EPERM;\n",
+  ""
+ ],
+ [
+  "kauth_cred_getuid(kauth_cred_get()) != 0",
+  "req->oldptr && kauth_cred_getuid(kauth_cred_get()) != 0"
+ ],
+ [
+  " || !thor_shot_source_ok(&s)",
+  ""
+ ],
+ [
+  "screen == THOR_SHOT_TOP ?",
+  "screen != THOR_SHOT_TOP ?"
+ ],
+ [
+  "    if (!req->oldptr) return SYSCTL_OUT(req, nullptr, thor_shot_total(&s));",
+  ""
+ ],
+ [
+  "req->oldlen - req->oldidx < thor_shot_total(&s)",
+  "req->oldlen - req->oldidx < thor_shot_data_bytes(&s)"
+ ],
+ [
+  "req->oldlen - req->oldidx < thor_shot_total(&s)",
+  "req->oldlen - req->oldidx <= thor_shot_total(&s)"
+ ],
+ [
+  "if (__atomic_exchange_n(&state->busy, 1u, __ATOMIC_ACQUIRE)) return EBUSY;",
+  ""
+ ],
+ [
+  "return EBUSY;",
+  "return EAGAIN;"
+ ],
+ [
+  "    __atomic_store_n(&state->busy, 0u, __ATOMIC_RELEASE);\n",
+  ""
+ ],
+ [
+  "if (!error) error = copyRows(req, s);",
+  "error = copyRows(req, s);"
+ ],
+ [
+  "at < total && !error;",
+  "at < total;"
+ ],
+ [
+  "at += n;",
+  "at += THOR_SHOT_CHUNK - 8u;"
+ ],
+ [
+  "s.va + at",
+  "s.va"
+ ],
+ [
+  "    IOFreeData(bounce, THOR_SHOT_CHUNK);\n",
+  ""
+ ],
+ [
+  "if (!bounce) return ENOBUFS;",
+  "if (!bounce) return 0;"
+ ],
+ [
+  "total - at < THOR_SHOT_CHUNK ? static_cast<uint32_t>(total - at) : THOR_SHOT_CHUNK",
+  "THOR_SHOT_CHUNK"
+ ],
+ [
+  "!= 10u) return false;",
+  "< 5u) return false;"
+ ],
+ [
+  "!= 2u) return false;",
+  "== 0u) return false;"
+ ],
+ [
+  "s.count = native_legacy_copy_n;",
+  ""
+ ],
+ [
+  "s.count = rec->k[TS_COPIES];",
+  ""
+ ],
+ [
+  "s.flags = THOR_SHOT_F_BEFORE_TURN;",
+  ""
+ ],
+ [
+  "s.stride = rec->buf_stride;",
+  "s.stride = THOR_SECOND_WIDTH * 4u;"
+ ],
+ [
+  "native_legacy_gop_width, native_legacy_gop_height, state.rotation",
+  "native_legacy_gop_height, native_legacy_gop_width, state.rotation"
+ ],
+ [
+  "s.screen = static_cast<uint32_t>(screen);",
+  ""
+ ],
+ [
+  "|| on != 1u) return;",
+  ") return;"
+ ],
+ [
+  "uint64_t on = 0;",
+  "uint32_t on = 0;"
+ ],
+ [
+  "    if (gAsked) return;\n",
+  ""
+ ],
+ [
+  "    gAsked = true;\n",
+  ""
+ ],
+ [
+  "state->rotation = thor_shot_rotation(rotate);",
+  ""
+ ],
+ [
+  "o[i].oid_arg2 = i;",
+  ""
+ ],
+ [
+  "CTLFLAG_RD |",
+  "0x40000000u |"
+ ],
+ [
+  "CTLFLAG_MASKED |",
+  ""
+ ],
+ [
+  "CTLFLAG_OID2)",
+  "0u)"
+ ],
+ [
+  "o[i].oid_version = SYSCTL_OID_VERSION;",
+  ""
+ ],
+ [
+  "return ns / 1000000u;",
+  "return ns / 1000u;"
+ ]
+]

@@ -1,0 +1,59 @@
+kfix=3 (default 0, off): the same as kfix=2 for the dyld pager (programs and libraries with chained fixups in 16 KiB pages).
+
+Own finding, read in source: dyld_pager_peek had the same missing cases. An interrupted read is also no reason for the
+panic_on_dyld_issue panic.
+
+diff --git a/osfmk/vm/vm_dyld_pager.c b/osfmk/vm/vm_dyld_pager.c
+index caa7f75..40070e9 100644
+--- a/osfmk/vm/vm_dyld_pager.c
++++ b/osfmk/vm/vm_dyld_pager.c
+@@ -985,6 +985,8 @@ fixup_page(
+ 	return KERN_SUCCESS;
+ }
+ 
++extern uint32_t thor_kfix;      /* vm_fault.c */
++
+ /*
+  * Fault one backing page into a kernel buffer (mirrors shared_region_pager_peek).
+  * Used when the fixup page size exceeds PAGE_SIZE so the full fixup page can be assembled.
+@@ -1006,6 +1008,12 @@ dyld_pager_peek(
+ 	local_fault.hi_offset = backing_offset + PAGE_SIZE;
+ 
+ retry:
++	if (thor_kfix >= 3) {
++		local_fault = *fault_info;
++		local_fault.lo_offset = backing_offset;
++		local_fault.hi_offset = backing_offset + PAGE_SIZE;
++		top_page = VM_PAGE_NULL;
++	}
+ 	vm_page_grab_prime();
+ 	vm_object_lock(object);
+ 	vm_object_paging_begin(object);
+@@ -1023,11 +1031,15 @@ retry:
+ 		if (vm_page_wait(local_fault.interruptible)) {
+ 			goto retry;
+ 		}
+-		return KERN_RESOURCE_SHORTAGE;
++		return thor_kfix >= 3 ? MACH_SEND_INTERRUPTED : KERN_RESOURCE_SHORTAGE;
+ 	case VM_FAULT_SUCCESS_NO_VM_PAGE:
+ 		vm_object_paging_end(object);
+ 		vm_object_unlock(object);
+ 		return KERN_MEMORY_ERROR;
++	case VM_FAULT_INTERRUPTED:
++		return thor_kfix >= 3 ? MACH_SEND_INTERRUPTED : KERN_MEMORY_ERROR;
++	case VM_FAULT_BUSY:
++		return thor_kfix >= 3 ? KERN_ALREADY_WAITING : KERN_MEMORY_ERROR;
+ 	default:
+ 		return KERN_MEMORY_ERROR;
+ 	}
+@@ -1368,6 +1380,10 @@ retry_src_fault:
+ 					break;
+ 				}
+ 			}
++			if (thor_kfix >= 3 && (retval == MACH_SEND_INTERRUPTED || retval == KERN_ALREADY_WAITING)) {
++				/* A signal or a busy page is no bad page: the fault is taken again. */
++				goto done;
++			}
+ 			if (retval == KERN_SUCCESS) {
+ 				if (fixup_page((vm_offset_t)fixup_buffer, base_userVA, pager) != KERN_SUCCESS) {
+ 					retval = KERN_FAILURE;

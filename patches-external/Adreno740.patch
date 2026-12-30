@@ -1,0 +1,294 @@
+diff --git a/NativeAdrenoMemory.cpp b/NativeAdrenoMemory.cpp
+index 79283e7..0e5c7a5 100644
+--- a/NativeAdrenoMemory.cpp
++++ b/NativeAdrenoMemory.cpp
+@@ -92,25 +92,35 @@ bool NativeAdrenoMemory::memoryPressure() {return pressure;}
+  * scattered pages: a pairwise check over them ran out of budget on each import). Made on first use; without it every page counts as
+  * owned (the full alias check). */
+ extern "C" uint64_t gPhysBase,gPhysSize;
++/* The end of the memory a kernel uses above its own range (arm_vm_init.c), 0 or absent without any. The kernel uses that memory only when
++ * this driver exports native_adreno_owned_above: a page without a bit would count as somebody else's. */
++extern "C" uint64_t arm_vm_above_end __attribute__((weak_import));
++extern "C" {volatile uint32_t native_adreno_owned_above=1;}
+ namespace {
+ uint64_t *ownedBits;
++/* Bytes from the start of the kernel's range that have a bit: the range, or up to the end of the memory above it. */
++uint64_t ownedReach()
++{
++    const uint64_t end=&arm_vm_above_end?arm_vm_above_end:0;
++    return end>gPhysBase && end-gPhysBase>gPhysSize?end-gPhysBase:gPhysSize;
++}
+ /* The bits of the kernel's own range, then one for every page below it (DRAM a kernel adopts outside its range: a second bank
+  * below 4 GiB, or the rest of the kernel's own bank when its range is the top of it). 32 KiB of map for each GiB below the range. */
+ uint64_t *ownedMap()
+ {
+     static bool tried;
+-    if(!ownedBits && !tried) {tried=true;ownedBits=static_cast<uint64_t *>(IOMallocZero((size_t)((gPhysSize/4096+gPhysBase/4096+63)/64*8)));}
++    if(!ownedBits && !tried) {tried=true;ownedBits=static_cast<uint64_t *>(IOMallocZero((size_t)((ownedReach()/4096+gPhysBase/4096+63)/64*8)));}
+     return ownedBits;
+ }
+ /* The page's bit; false for a page that has none (above the kernel's range). */
+ bool ownedIndex(uint64_t page,uint64_t *at)
+ {
+     if(page>=gPhysBase) {
+-        if(page-gPhysBase>=gPhysSize)return false;
++        if(page-gPhysBase>=ownedReach())return false;
+         *at=(page-gPhysBase)/4096;
+         return true;
+     }
+-    *at=gPhysSize/4096+page/4096;
++    *at=ownedReach()/4096+page/4096;
+     return true;
+ }
+ void noteOwned(const NativeAdrenoPhysicalSpan *spans,size_t count,bool owned)
+diff --git a/NativeAdrenoPreempt.cpp b/NativeAdrenoPreempt.cpp
+index 5496dcd..27abe1b 100644
+--- a/NativeAdrenoPreempt.cpp
++++ b/NativeAdrenoPreempt.cpp
+@@ -15,6 +15,8 @@ enum : uint32_t {
+     PreemptRestoreAddr = 0x08a3,
+     PreemptGmemSaveRestore = 0x8e50,
+     CntlStop = 1u << 0,
++    /* Observed on S9U, not named in a6xx.xml: the CP can still be loading the incoming ring after STOP clears. */
++    CntlSwitching = 1u << 4,
+     CntlLevel1 = 1u << 6,
+     CntlUsesGmem = 1u << 8,
+     CntlSkipSaveRestore = 1u << 9,
+@@ -225,7 +227,8 @@ bool NativeAdrenoPreempt::complete()
+     if(!attached_ || !armed_)return false;
+     uint32_t cntl=0;
+     if(io_.read32(io_.cookie,PreemptCntl,&cntl)) {stats_.faulted=stats_.faulted+1;return false;}
+-    if(cntl&CntlStop)return false;
++    /* A new STOP in this window can be lost. Keep the switch armed and the GMU vote held. */
++    if(cntl&(CntlStop|CntlSwitching))return false;
+     closeEvent(1);
+     loaded_=next_;armed_=false;
+     if(trigger_us_ && now_us_) {
+diff --git a/NativeAdrenoPreempt.h b/NativeAdrenoPreempt.h
+index e1aa519..e256884 100644
+--- a/NativeAdrenoPreempt.h
++++ b/NativeAdrenoPreempt.h
+@@ -44,7 +44,7 @@ struct NativeAdrenoPreemptIo {
+ 
+ struct NativeAdrenoPreemptStats {
+     uint32_t triggers;        /* switches the CPU asked for */
+-    uint32_t completed;       /* switches whose STOP bit had cleared when the interrupt came */
++    uint32_t completed;       /* switches observed with both STOP and bit 4 clear */
+     uint32_t skipped;         /* a higher-priority ring was waiting and no switch was possible */
+     uint32_t faulted;         /* a switch that did not finish */
+     uint32_t disjoint_skips;  /* switches not taken because the rings' buffers overlap */
+@@ -66,7 +66,7 @@ class NativeAdrenoPreempt final {
+     NativeAdrenoPreemptRings rings_{};
+     uint32_t loaded_=0;   /* the ring the CP runs */
+     uint32_t next_=0;     /* the ring a switch in flight goes to */
+-    bool armed_=false;    /* a switch was triggered and its STOP bit not yet seen cleared */
++    bool armed_=false;    /* triggered, not yet observed complete */
+     bool attached_=false,keepalive_=false;
+     uint64_t (*now_us_)(void *)=nullptr;
+     void *clock_cookie_=nullptr;
+@@ -101,8 +101,8 @@ public:
+     /* Switch the CP to `ring`, which must not be the loaded one: its SMMU info and record go out first, then the control word
+      * with STOP. `uses_gmem` asks for the GMEM save and restore. False where a switch is still in flight or a register refused. */
+     bool trigger(uint32_t ring,bool uses_gmem);
+-    /* The interrupt's side: read CP_CONTEXT_SWITCH_CNTL; a cleared STOP bit completes the switch and makes its ring the loaded
+-     * one, a set one is still pending. False where nothing was in flight. */
++    /* The interrupt's side: only promote the incoming ring once STOP and bit 4 are both clear in CP_CONTEXT_SWITCH_CNTL.
++     * False while still switching or where nothing was in flight. */
+     bool complete();
+     /* Release the power vote after the incoming ring's WPTR is restored. */
+     bool releaseKeepalive();
+diff --git a/NativeAdrenoSubmit.cpp b/NativeAdrenoSubmit.cpp
+index 1b7508d..7335553 100644
+--- a/NativeAdrenoSubmit.cpp
++++ b/NativeAdrenoSubmit.cpp
+@@ -949,6 +949,7 @@ IOReturn NativeAdrenoSubmit::submit(NativeAdrenoVm *vm,const NativeAdrenoSubmitB
+ {
+     return submit(vm,buffers,count,queue,fence,clock,false,nullptr,0,manifest);
+ }
++static void scanWriteProbe(const NativeAdrenoWriteTarget *writes,uint8_t count,bool complete,uint64_t now);   // S9U, defined with recordSurfaceWrites
+ IOReturn NativeAdrenoSubmit::submit(NativeAdrenoVm *vm,const NativeAdrenoSubmitBuffer *buffers,size_t count,
+     uint64_t queue,uint32_t *fence,const NativeAdrenoRingClock *clock,
+     bool scoped_imports,const NativeAdrenoSubmitImport *imports,size_t import_count,
+@@ -1242,6 +1243,7 @@ IOReturn NativeAdrenoSubmit::submit(NativeAdrenoVm *vm,const NativeAdrenoSubmitB
+         job->writes_complete=vm_->collectWriteTargets(pending_manifest_,job->writes,Job::JobWriteMax,&job->write_count);
+     }
+     recordSurfaceWrites(job->writes,job->write_count,job->writes_complete);
++    scanWriteProbe(job->writes,job->write_count,job->writes_complete,job->submit_us);
+     memcpy(&job->manifest,&pending_manifest_,sizeof(job->manifest));memset(&pending_manifest_,0,sizeof(pending_manifest_));
+     gpuTraceEvent(GpuTraceSubmit,job->owner,value,queue,index,job->priority,job->role,job->loaded,job->flight,job->context,job->submit_us,handle_count);
+     for(size_t i=0;i<word_count;++i)job->words[i]=words[i];
+@@ -1992,6 +1994,25 @@ void NativeAdrenoSubmit::bumpSurfaceGenOverflow()
+     if(++surface_gen_overflow_==0)surface_gen_overflow_=1;
+ }
+ 
++/* S9U scanout write probe (kern.s9u_scanwr): counts only, changes nothing. The display driver publishes first and last page of
++ * [0] the buffer on screen, [1] the buffer waiting to latch, [2..] every mapped direct slot (the control: 0 there = the match is blind).
++ * native_adreno_scanwr: [0] submissions, [1] with an incomplete write list, [2] writing the shown buffer, [3] the waiting one,
++ * [4] any direct slot, [5] last fence time (us, submit) that hit [2] or [3]. */
++extern "C" {volatile uint64_t native_adreno_scan_pa[18][2]={};volatile uint64_t native_adreno_scanwr[6]={};}
++static void scanWriteProbe(const NativeAdrenoWriteTarget *writes,uint8_t count,bool complete,uint64_t now)
++{
++    auto inc=[](unsigned i) {__atomic_fetch_add(&native_adreno_scanwr[i],1ull,__ATOMIC_RELAXED);};
++    inc(0);
++    if(!complete)inc(1);
++    bool hit[3]={};
++    for(uint8_t i=0;i<count;++i)for(unsigned k=0;k<18;++k) {
++        const uint64_t first=__atomic_load_n(&native_adreno_scan_pa[k][0],__ATOMIC_ACQUIRE);
++        const uint64_t last=__atomic_load_n(&native_adreno_scan_pa[k][1],__ATOMIC_ACQUIRE);
++        if((first && writes[i].first_pa==first) || (last && writes[i].last_pa==last))hit[k<2?k:2]=true;
++    }
++    for(unsigned k=0;k<3;++k)if(hit[k])inc(2+k);
++    if(hit[0] || hit[1])__atomic_store_n(&native_adreno_scanwr[5],now,__ATOMIC_RELAXED);
++}
+ void NativeAdrenoSubmit::recordSurfaceWrites(const NativeAdrenoWriteTarget *writes,uint8_t count,bool complete)
+ {
+     if(!complete || global_imports_.hasPartialAlias()) {
+@@ -2030,13 +2051,62 @@ void NativeAdrenoSubmit::recordSurfaceWrites(const NativeAdrenoWriteTarget *writ
+     }
+ }
+ 
++/* Imported pages written by another device's DMA (the video decoder's pictures): neither IOSurfaceGetSeed nor this table sees such a
++ * write, and a shadow image over the surface would keep the old picture. Every surface's generation changes with it. No lock: any thread. */
++extern "C" {volatile uint32_t native_adreno_outside_writes;}
++enum : uint32_t {OutsideSlots=64};
++static uint64_t outside_pa[OutsideSlots];
++static uint32_t outside_serial[OutsideSlots],outside_floor,outside_next,outside_lock;
++static void outsideRaise(uint32_t *floor,uint32_t serial)
++{
++    uint32_t seen=__atomic_load_n(floor,__ATOMIC_RELAXED);
++    while(seen<serial && !__atomic_compare_exchange_n(floor,&seen,serial,false,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) {}
++}
++extern "C" void native_adreno_note_outside_write(void)
++{
++    const uint32_t serial=__atomic_add_fetch(&native_adreno_outside_writes,1u,__ATOMIC_ACQ_REL);
++    outsideRaise(&outside_floor,serial);
++}
++/* The same for one surface, named by the physical page at its base: only its generation changes. Every value is a serial of the one
++ * counter, so a surface's value never goes back: a slot taken from another surface raises the floor, which that one then answers. */
++extern "C" void native_adreno_note_outside_write_at(uint64_t first_pa)
++{
++    if(!first_pa) {native_adreno_note_outside_write();return;}
++    if(__atomic_exchange_n(&outside_lock,1u,__ATOMIC_ACQUIRE)) {native_adreno_note_outside_write();return;}   /* busy: never waited for */
++    uint32_t at=OutsideSlots;
++    for(uint32_t i=0;i<OutsideSlots && at==OutsideSlots;++i)if(__atomic_load_n(&outside_pa[i],__ATOMIC_RELAXED)==first_pa)at=i;
++    if(at==OutsideSlots) {
++        at=outside_next++%OutsideSlots;
++        if(__atomic_load_n(&outside_pa[at],__ATOMIC_RELAXED)) {
++            outsideRaise(&outside_floor,__atomic_add_fetch(&native_adreno_outside_writes,1u,__ATOMIC_ACQ_REL));
++            __atomic_store_n(&outside_pa[at],0ull,__ATOMIC_RELEASE);
++        }
++        __atomic_store_n(&outside_serial[at],__atomic_add_fetch(&native_adreno_outside_writes,1u,__ATOMIC_ACQ_REL),__ATOMIC_RELEASE);
++        __atomic_store_n(&outside_pa[at],first_pa,__ATOMIC_RELEASE);
++    } else {
++        __atomic_store_n(&outside_serial[at],__atomic_add_fetch(&native_adreno_outside_writes,1u,__ATOMIC_ACQ_REL),__ATOMIC_RELEASE);
++    }
++    __atomic_store_n(&outside_lock,0u,__ATOMIC_RELEASE);
++}
++static uint32_t outsideSerial(uint64_t first_pa)
++{
++    const uint32_t floor=__atomic_load_n(&outside_floor,__ATOMIC_ACQUIRE);
++    for(uint32_t i=0;first_pa && i<OutsideSlots;++i) {
++        if(__atomic_load_n(&outside_pa[i],__ATOMIC_ACQUIRE)!=first_pa)continue;
++        const uint32_t own=__atomic_load_n(&outside_serial[i],__ATOMIC_ACQUIRE);
++        return own>floor?own:floor;
++    }
++    return floor;
++}
++
+ uint64_t NativeAdrenoSubmit::querySurfaceGen(uint64_t first_pa,uint64_t mid_pa,uint64_t last_pa,uint64_t byte_len) const
+ {
+     if(!attached_ || poisoned_ || (!first_pa && !mid_pa && !last_pa))return 0;
++    const uint64_t outside=(uint64_t)(uint32_t)(surface_gen_overflow_+outsideSerial(first_pa))<<32;
+     for(uint32_t s=0;s<SurfaceGenSlots;++s) {
+         const SurfaceGenEntry &e=surface_gen_[s];
+         if(e.gen!=0 && e.first_pa==first_pa && e.mid_pa==mid_pa && e.last_pa==last_pa && e.byte_len==byte_len)
+-            return ((uint64_t)surface_gen_overflow_<<32)|(uint64_t)e.gen;
++            return outside|(uint64_t)e.gen;
+     }
+-    return ((uint64_t)surface_gen_overflow_<<32);
++    return outside;
+ }
+diff --git a/tests/test_obs3_manifest.cpp b/tests/test_obs3_manifest.cpp
+index a516f45..ec42d63 100644
+--- a/tests/test_obs3_manifest.cpp
++++ b/tests/test_obs3_manifest.cpp
+@@ -7,6 +7,8 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <vector>
++extern "C" void native_adreno_note_outside_write(void);
++extern "C" void native_adreno_note_outside_write_at(uint64_t);
+ 
+ extern "C" volatile uint32_t native_adreno_io_coherent;
+ extern "C" volatile uint32_t native_adreno_coherent_skips[4];
+@@ -943,6 +945,7 @@ int main()
+ 
+         const uint64_t physS1 = fixture.next_physical;
+         const uint64_t boS1 = importWritable(p12, 0x30000000, 65536, 0x900000);
++        const uint64_t boS2First = fixture.next_physical;
+         const uint64_t boS2 = importWritable(p12, 0x31000000, 16384, 0x920000);
+         auto makeSeedMan = [&](uint32_t seq, uint64_t h, uint32_t off_p, uint32_t cnt_p, uint32_t acc_bits, uint64_t cpu_tag) {
+             NativeAdrenoAbiSubmitManifest m{};
+@@ -1097,6 +1100,29 @@ int main()
+         const uint64_t gS2_2 = queryGen(boS2);
+         CHECK((gS2_2 >> 32) == (gS2_1 >> 32) + 1 && (gS2_2 & 0xffffffffULL) == (gS2_1 & 0xffffffffULL));
+ 
++        /* A write by another device's DMA: every imported surface's generation changes, a buffer that is no surface stays 0. */
++        const uint64_t gS1_dma = queryGen(boS1);
++        native_adreno_note_outside_write();
++        CHECK(queryGen(boS2) == gS2_2 + (1ULL << 32) && queryGen(boS1) == gS1_dma + (1ULL << 32) && queryGen(ib12.handle) == 0);
++        /* Named by its first page: that surface alone changes, each time, also after 200 others pushed it out of the table. */
++        {
++            uint64_t s1 = queryGen(boS1), s2 = queryGen(boS2);
++            CHECK(boS2First != 0);
++            for (int i = 0; i < 3; ++i) {
++                native_adreno_note_outside_write_at(boS2First);
++                CHECK(queryGen(boS2) > s2 && queryGen(boS1) == s1);
++                s2 = queryGen(boS2);
++            }
++            for (uint64_t i = 1; i <= 200; ++i) native_adreno_note_outside_write_at(0x7000000000ULL + i * 4096);
++            CHECK(queryGen(boS2) > s2 && queryGen(boS1) > s1);
++            s1 = queryGen(boS1); s2 = queryGen(boS2);
++            native_adreno_note_outside_write_at(boS2First);
++            CHECK(queryGen(boS2) > s2);
++            s2 = queryGen(boS2); s1 = queryGen(boS1);
++            native_adreno_note_outside_write_at(0);
++            CHECK(queryGen(boS2) > s2 && queryGen(boS1) > s1);
++        }
++
+         /* ===== Test 14: M4.8 Wave 2 R1-1 (coherent alloc skip) + R1-2 (unmap acquire skip) ===== */
+         /* 14.1 R1-1: prepareSystem & allocateSystem skip zero-fill clean when coherent=true. */
+         {
+diff --git a/tests/test_preempt.cpp b/tests/test_preempt.cpp
+index 7dcf151..3e05007 100644
+--- a/tests/test_preempt.cpp
++++ b/tests/test_preempt.cpp
+@@ -16,7 +16,11 @@ int main() {
+  assert(!a.attach(&io,rings,0,now,&p));p.order.clear();
+  assert(a.trigger(1,true) && p.order.front()==0xaabb && p.cntl==0x341);
+  assert(!a.complete() && a.stats().faulted==0);p.now=40000;assert(!a.timedOut(1000000));
+- p.cntl=0x340;assert(a.complete() && a.loaded()==1 && p.order.back()!=0xccdd);
++ /* S9U: STOP can clear while the CP is still loading the incoming ring. */
++ p.cntl=0x351;assert(!a.complete() && a.inFlight());
++ p.cntl=0x350;assert(!a.complete() && a.inFlight() && a.loaded()==0 && !a.stats().completed);
++ assert(!a.trigger(0,true) && p.cntl==0x350 && p.order.back()!=0xccdd);
++ p.cntl=0x340;assert(a.complete() && a.loaded()==1 && a.stats().completed==1 && p.order.back()!=0xccdd);
+  assert(a.releaseKeepalive() && p.order.back()==0xccdd);
+  assert(a.trigger(0,true));p.now+=1000001;assert(a.timedOut(1000000));a.noteTimeout(nullptr);assert(a.stats().faulted==1);
+  a.restart(1);assert(p.order.back()==0xccdd && !a.inFlight());
+diff --git a/tests/test_submit.cpp b/tests/test_submit.cpp
+index 8c192d0..f92cff9 100644
+--- a/tests/test_submit.cpp
++++ b/tests/test_submit.cpp
+@@ -431,6 +431,11 @@ int main()
+         CHECK(low.context()==42 && cp.regs[0x08a0]==0x341);
+         uint32_t overtaking=0;
+         p.submit.nextPriority(0);CHECK(p.submit.submit(&p.vm,&buffer,1,8,&overtaking,&ringclock)==0);
++        /* Pending high work must not trigger a switch back before bit 4 clears, even past the idle rearm threshold. */
++        cp.regs[0x08a0]=0x350;CHECK(!p.submit.preemptIrq());
++        CHECK(cp.regs[0x08a0]==0x350 && p.submit.preemptStats().completed==0);
++        clock_us+=400;
++        CHECK(p.submit.retireCompleted()==0 && cp.regs[0x08a0]==0x350 && p.submit.deadReason()==0);
+         cp.regs[0x08a0]=0x340;CHECK(p.submit.preemptIrq());
+         CHECK(cp.regs[0x08a0]==0x341 && p.submit.deadReason()==0); // immediately switch back for newly queued high work
+         cp.regs[0x08a0]=0x340;CHECK(p.submit.preemptIrq());

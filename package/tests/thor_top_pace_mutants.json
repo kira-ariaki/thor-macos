@@ -1,0 +1,497 @@
+[
+ [
+  "g:NativeLegacyTop.h",
+  "period && t >= anchor ?",
+  "period && t > anchor + period ?"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "t - (t - anchor) % period : t;",
+  "t - (t - anchor) % period + period : t;"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "t - (t - anchor) % period : t;",
+  "t : t;"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "return period && t >= anchor",
+  "return t >= anchor"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        topTick(now);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topCounter(now>vsyncNext?now-vsyncNext:0),topCounter(vsyncInterval)}",
+  "topCounter(now>vsyncNext?0:0),topCounter(vsyncInterval)}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topCounter(now>vsyncNext?now-vsyncNext:0),topCounter(vsyncInterval)}",
+  "topCounter(now-vsyncNext),topCounter(vsyncInterval)}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "k[NLT_K_WORDS]={rotTicks(),",
+  "k[NLT_K_WORDS]={now,"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "continuousTime(topReport(confirmedTime,nowAbs),",
+  "continuousTime(confirmedTime,"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "pendingSwapAbsTime=confirmedTime?confirmedTime:nowAbs;",
+  "pendingSwapAbsTime=confirmedTime?topReport(confirmedTime,nowAbs):nowAbs;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(on!=1)topGrid=0;",
+  "if(on!=0)topGrid=0;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(on!=1)topGrid=0;",
+  "if(on!=1){}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!topGrid || at<topGrid)topGrid=at;",
+  "if(!topGrid)topGrid=at;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!topGrid || at<topGrid)topGrid=at;",
+  "topGrid=at;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "rotTicks()-topCounter(now>shown?now-shown:0)",
+  "rotTicks()-topCounter(now>shown?0:0)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "rotTicks()-topCounter(now>shown?now-shown:0)",
+  "shown+topCounter(now>shown?0:0)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "native_legacy_c2_stats[5],native_legacy_c2_stats[7]}",
+  "native_legacy_c2_stats[7],native_legacy_c2_stats[5]}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(!topSync)return at;\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(!topSync)return;\n        uint64_t k[",
+  "        uint64_t k["
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_MS 40u",
+  "#define THOR_TP_MS 39u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_PARTS 8u",
+  "#define THOR_TP_PARTS 4u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_RING 16u",
+  "#define THOR_TP_RING 15u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_RING 16u",
+  "#define THOR_TP_RING 17u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_LATE_US 1000u",
+  "#define THOR_TP_LATE_US 1001u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    if (want == thor_tt_get(&r->reset_done)) return;\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &v : r->c) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &v : r->iv) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &v : r->next) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &v : r->per) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &row : r->rel) for (auto &v : row) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &row : r->fix) for (auto &v : row) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    thor_tt_put(&r->anchor, uint64_t{0});\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    thor_tt_put(&r->reset_done, want);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "ms < THOR_TP_MS ?",
+  "ms <= THOR_TP_MS + 1u ?"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "since % period * THOR_TP_PARTS / period",
+  "since * THOR_TP_PARTS / period % 7u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "k && k <= t && k > best",
+  "k && k < t && k > best"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "k && k <= t && k > best",
+  "k && k <= t"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "t - best < 2u *",
+  "t - best < 200u *"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (!t || !hz) return;",
+  "if (!hz) return;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (t[i] < t[i - 1u]) return;",
+  "if (t[i] + 1u < t[i - 1u]) return;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  ">= THOR_TT_LIMIT_US) return;",
+  "> THOR_TT_LIMIT_US) return;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "{t[0], t[3], t[THOR_TT_RETIRE]}",
+  "{t[0], t[2], t[THOR_TT_RETIRE]}"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "{t[0], t[3], t[THOR_TT_RETIRE]}",
+  "{t[0], t[3], t[THOR_TT_RETIRE - 1u]}"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "next > s[TPS_RETIRE] ? thor_tp_ms(next - s[TPS_RETIRE], hz) : 0u",
+  "thor_tp_ms(next - s[TPS_RETIRE], hz)"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    if (!period) {thor_tt_inc(&r->c[TPC_NOREF]); return;}",
+  "    if (!period) return;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (!thor_tt_get(&r->anchor)) thor_tt_put",
+  "thor_tt_put"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "ref = thor_tt_get(&r->ref[0])",
+  "ref = thor_tt_get(&r->ref[1])"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "(next - t[0] + period / 2u) / period",
+  "(next - t[0]) / period"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "k > t[0] && k <= next;",
+  "k >= t[0] && k <= next;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "k > t[0] && k <= next;",
+  "k > t[0] && k < next;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_inc(&r->c[TPC_TICKED]); between = 0;",
+  "thor_tt_inc(&r->c[TPC_TICKED]);"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    } else if (!ref) thor_tt_inc(&r->c[TPC_NOREF]);\n    else if",
+  "    } else if"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "else if (t[0] < ref) thor_tt_inc(&r->c[TPC_AHEAD]);",
+  "else if (t[0] <= ref) thor_tt_inc(&r->c[TPC_AHEAD]);"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "between < 4u ? between : 4u",
+  "between < 3u ? between : 3u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tp_part(s[i] - anchor, period)",
+  "thor_tp_part(s[i] - anchor / 2u, period)"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "ticked ? thor_tp_tick_at(r, s[i]) : ref",
+  "ticked ? thor_tp_tick_at(r, t[0]) + 9u : ref"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "ticked ? thor_tp_tick_at(r, s[i]) : ref",
+  "ref"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (from && s[i] >= from)",
+  "if (from)"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_put(&r->ticks, n + 1u);",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  ">= THOR_TP_LATE_US) thor_tt_inc",
+  "> THOR_TP_LATE_US + 999u) thor_tt_inc"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "static_cast<uint32_t>(k[1] / k[2])",
+  "1u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_inc(&r->c[TPC_REPORTS]); ",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_put(&r->ref[0], thor_tt_get(&r->ref[1])); ",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_put(&r->period, w[1]);",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_put(&r->sent, w[2]); thor_tt_put(&r->timed, w[3]);",
+  "thor_tt_put(&r->sent, w[3]); thor_tt_put(&r->timed, w[2]);"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (on != 0 && on != 1) return 0;",
+  "if (on < 0) return 0;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (on != 0 && on != 1) return 0;",
+  "if (on > 1) return 0;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    if (seq & 1u) return 0;\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "return thor_tt_get(&r->seq) == seq;",
+  "return 1;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (__atomic_load_n(reset, __ATOMIC_ACQUIRE) == thor_tt_get(&r->reset_done)) {",
+  "if (reset) {"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_CAP 2560u",
+  "#define THOR_TP_CAP 1024u"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "thor_tp_event(&state->pace, &state->time.reset, event, a, b);",
+  ";"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "return thor_tp_grid_set(&state->pace, on) ? 0 : EINVAL;",
+  "return thor_tp_grid_set(&state->pace, on) ? 0 : 0;"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "TS_STR(\"next\"), o.next,",
+  "TS_STR(\"next\"), o.iv,"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "TS_STR(\"fence\"), o.rel[TPS_FENCE]",
+  "TS_STR(\"fence\"), o.rel[TPS_ARRIVE]"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "TS_STR(\"fix arrive\"), o.fix[TPS_ARRIVE]",
+  "TS_STR(\"fix arrive\"), o.fix[TPS_RETIRE]"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "o.sent, o.timed, o.c[8]\n",
+  "o.timed, o.sent, o.c[8]\n"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topCounter(now>vsyncNext?now-vsyncNext:0),",
+  "(now>vsyncNext?now-vsyncNext:0),"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  ":0),topCounter(vsyncInterval)}",
+  ":0),vsyncInterval}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "rotTicks()-topCounter(now>shown?now-shown:0)",
+  "rotTicks()-(now>shown?now-shown:0)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topCounter(vsyncInterval),native",
+  "vsyncInterval,native"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "&ns);const uint64_t hz=rotHz();",
+  "&ns);const uint64_t hz=24000000;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "absolutetime_to_nanoseconds(mach,&ns);const",
+  "ns=mach*625u/12u;const"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "*hz+500000000u)",
+  "*hz)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "ns/1000000000u*hz+(",
+  "0*hz+("
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "#define THOR_TP_WAKE 16u",
+  "#define THOR_TP_WAKE 17u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "/ period + 1u) * period",
+  "/ period) * period"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "((arrive - ref) / period + 1u)",
+  "((arrive - ref + period - 1u) / period)"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "retire + hz / 250u",
+  "retire + hz / 200u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "if (next < wake)",
+  "if (next <= wake)"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "{thor_tt_inc(&r->c[TPC_OFF]); return;}",
+  "return;"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "from > wake ?",
+  "from != wake ?"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tt_us(from - wake, hz) / 500u",
+  "thor_tt_us(from - wake, hz) / 501u"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "next - wake >= period",
+  "next - wake > period"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "half < THOR_TP_WAKE ? half",
+  "half <= THOR_TP_WAKE ? half"
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "    for (auto &row : r->wake) for (auto &v : row) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopPace.h",
+  "thor_tp_wake(r, ref, t[0], s[TPS_RETIRE],",
+  "thor_tp_wake(r, ref, t[0], s[TPS_FENCE],"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "TS_STR(\"later\"), o.wake[1]",
+  "TS_STR(\"later\"), o.wake[0]"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "o.timed, o.c[8]\n",
+  "o.timed, o.c[7]\n"
+ ]
+]

@@ -1,0 +1,110 @@
+app-auth=1 (default off): AMFI takes the App cryptex volume as an authorized volume.
+
+Safari's helpers (webpushd, com.apple.Safari.History, SafariLaunchAgent, SafariNotificationAgent, PasswordBreachAgent,
+AuthenticationServicesAgent, guidedbrowsingd, SafariBookmarksSyncAgent) carry launch constraints that want the system volume or an
+authorized authapfs volume. AMFI asks with FSIOC_AUTH_FS. A Mac grafts the App cryptex with its root hash; macos-app-cryptex.patch
+mounts it as a plain volume, so apfs answers EAUTH and the helpers are killed.
+The mount already checks the device, read-only, apfs and native_verified_block_root_authorized. With the argument that device is
+recorded after the checks, and FSIOC_AUTH_FS without an authvp answers 0 for a read-only apfs mount of it. Every other volume and
+every other constraint is checked as before (no-lc=1 would switch the check off for all programs).
+kern.native_app_auth (read only, always there) counts the questions and why one was not answered here.
+Requires macos-app-cryptex.patch.
+
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9933,6 +9933,14 @@
+ 		goto done;
+ 	}
+ 	native_owner_app_cryptex_stage = 4;
++	{
++		extern dev_t native_app_cryptex_auth_device;
++		uint32_t app_auth = 0;
++		if (PE_parse_boot_argn("app-auth", &app_auth, sizeof(app_auth)) && app_auth == 1) {
++			native_app_cryptex_auth_device = actual;
++			printf("owner Data: App cryptex answers as authenticated\n");
++		}
++	}
+ 	error = vnode_lookup("/Applications/Safari.app/Contents/Info.plist", 0, &probe, ctx);
+ 	if (!error) {
+ 		vnode_put(probe);
+diff --git a/bsd/vfs/kpi_vfs.c b/bsd/vfs/kpi_vfs.c
+--- a/bsd/vfs/kpi_vfs.c
++++ b/bsd/vfs/kpi_vfs.c
+@@ -100,6 +100,7 @@
+ #include <sys/vm.h>
+ #include <sys/sysctl.h>
+ #include <sys/filedesc.h>
++#include <sys/fsctl.h>
+ #include <sys/event.h>
+ #include <sys/fsevents.h>
+ #include <sys/user.h>
+@@ -4264,6 +4265,57 @@
+ 	vfs_context_t a_context;
+ };
+ #endif /* 0*/
++/*
++ * app-auth=1: device of the App cryptex volume, set once by native_owner_macos_app_cryptex after all its checks; else NODEV.
++ * Only the kernel can send FSIOC_AUTH_FS (user space is refused before VNOP_IOCTL).
++ */
++dev_t native_app_cryptex_auth_device = NODEV;
++/* kern.native_app_auth: asked, no device recorded, authvp given, not a read-only apfs mount, other volume, answered 0 */
++static uint32_t native_app_auth_n[6];
++static bool
++native_app_cryptex_auth(vnode_t vp, u_long command, caddr_t data)
++{
++	mount_t mp;
++	vnode_t devvp;
++
++	if ((uint32_t)command != (uint32_t)FSIOC_AUTH_FS) {
++		return false;
++	}
++	os_atomic_inc(&native_app_auth_n[0], relaxed);
++	if (native_app_cryptex_auth_device == NODEV) {
++		os_atomic_inc(&native_app_auth_n[1], relaxed);
++		return false;
++	}
++	if (data == NULL || ((fsioc_auth_fs_t *)(void *)data)->authvp != NULLVP) {
++		os_atomic_inc(&native_app_auth_n[2], relaxed);
++		return false;
++	}
++	mp = vnode_mount(vp);
++	if (mp == NULL || mp == dead_mountp || !(mp->mnt_flag & MNT_RDONLY) || strcmp(mp->mnt_vfsstat.f_fstypename, "apfs")) {
++		os_atomic_inc(&native_app_auth_n[3], relaxed);
++		return false;
++	}
++	devvp = mp->mnt_devvp;
++	if (devvp == NULLVP || !vnode_isblk(devvp) || vnode_specrdev(devvp) != native_app_cryptex_auth_device) {
++		os_atomic_inc(&native_app_auth_n[4], relaxed);
++		return false;
++	}
++	os_atomic_inc(&native_app_auth_n[5], relaxed);
++	return true;
++}
++
++static int
++sysctl_native_app_auth SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++	char row[128];
++	int n = scnprintf(row, sizeof(row), "dev=%x asked=%u unset=%u authvp=%u mount=%u other=%u yes=%u", (unsigned)native_app_cryptex_auth_device,
++	    native_app_auth_n[0], native_app_auth_n[1], native_app_auth_n[2], native_app_auth_n[3], native_app_auth_n[4], native_app_auth_n[5]);
++	return SYSCTL_OUT(req, row, (size_t)n + 1);
++}
++SYSCTL_PROC(_kern, OID_AUTO, native_app_auth, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, sysctl_native_app_auth, "A", "FSIOC_AUTH_FS: questions, and how app-auth=1 answered them");
++
+ errno_t
+ VNOP_IOCTL(vnode_t vp, u_long command, caddr_t data, int fflag, vfs_context_t ctx)
+ {
+@@ -4299,6 +4351,10 @@
+ 		return 0;
+ 	}
+ 
++	if (native_app_cryptex_auth(vp, command, data)) {
++		return 0;
++	}
++
+ 	a.a_desc = &vnop_ioctl_desc;
+ 	a.a_vp = vp;
+ 	a.a_command = command;

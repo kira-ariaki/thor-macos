@@ -1,0 +1,595 @@
+#slot 0 t=0s tag=
+#slot 1 t=2s tag=
+[thermal] n=18 cpu0-2 55.7/56.5 cpu3-6 68.0/68.4 cpu7 51.6/72.3 cpuss 52.8/54.7 gpu 47.3/49.7 modem 46.5/46.5 other 50.1/50.1 unnamed 47.3/47.3
+#slot 2 t=4s tag=
+[thermal] n=39 cpu0-2 52.9/56.5 cpu3-6 59.0/68.4 cpu7 68.0/72.3 cpuss 57.5/57.9 gpu 50.1/50.5 modem 47.7/47.7 other 52.5/52.5 unnamed 48.5/48.5
+#slot 3 t=6s tag=
+[thermal] n=60 cpu0-2 62.9/64.9 cpu3-6 69.6/78.2 cpu7 73.1/76.6 cpuss 63.3/64.5 gpu 52.4/52.8 modem 48.5/48.5 other 56.9/56.9 unnamed 50.1/50.1
+#slot 4 t=8s tag=
+[thermal] n=81 cpu0-2 72.0/73.2 cpu3-6 81.3/85.3 cpu7 81.7/90.7 cpuss 73.1/73.1 gpu 58.8/58.8 modem 51.7/52.1 other 64.1/64.1 unnamed 53.7/54.1
+#slot 5 t=10s tag=
+[thermal] n=104 cpu0-2 76.4/77.2 cpu3-6 91.1/92.3 cpu7 90.0/92.7 cpuss 77.0/77.8 gpu 62.3/62.3 modem 53.7/53.7 other 66.9/68.0 unnamed 56.5/56.5
+#slot 6 t=12s tag=
+[thermal] n=127 cpu0-2 77.6/79.2 cpu3-6 88.4/92.3 cpu7 86.4/92.7 cpuss 78.2/78.2 gpu 63.9/63.9 modem 55.7/55.7 other 68.8/68.8 unnamed 57.7/58.1
+#slot 7 t=14s tag=
+[thermal] n=150 cpu0-2 76.8/81.2 cpu3-6 88.8/92.3 cpu7 91.1/93.9 cpuss 79.4/81.0 gpu 65.5/65.9 modem 56.1/56.5 other 68.0/70.8 unnamed 58.9/59.3
+#slot 8 t=16s tag=
+[thermal] n=173 cpu0-2 77.6/81.2 cpu3-6 91.1/93.9 cpu7 90.7/95.0 cpuss 79.8/81.3 gpu 65.9/66.3 modem 57.3/57.3 other 70.4/71.2 unnamed 60.1/60.1
+#slot 9 t=18s tag=
+[thermal] n=196 cpu0-2 80.8/82.8 cpu3-6 92.7/93.9 cpu7 90.3/95.0 cpuss 80.2/82.5 gpu 66.7/66.7 modem 57.7/58.1 other 72.4/72.8 unnamed 60.1/60.1
+#slot 10 t=20s tag=
+[thermal] n=218 cpu0-2 82.0/82.8 cpu3-6 90.7/95.0 cpu7 91.1/95.8 cpuss 82.1/82.5 gpu 67.4/67.4 modem 58.5/58.9 other 73.2/73.2 unnamed 60.9/61.3
+#slot 11 t=22s tag=
+[thermal] n=241 cpu0-2 82.0/83.6 cpu3-6 91.5/95.4 cpu7 89.2/95.8 cpuss 82.1/82.9 gpu 67.1/68.2 modem 59.3/59.3 other 73.2/73.6 unnamed 61.7/61.7
+#slot 12 t=24s tag=
+[thermal] n=264 cpu0-2 79.6/83.6 cpu3-6 93.1/95.4 cpu7 91.9/95.8 cpuss 81.3/82.9 gpu 67.4/68.2 modem 59.3/59.7 other 72.0/74.0 unnamed 61.7/62.1
+#slot 13 t=26s tag=
+[thermal] n=287 cpu0-2 79.2/83.6 cpu3-6 88.4/95.4 cpu7 94.3/95.8 cpuss 79.8/82.9 gpu 67.1/68.2 modem 59.3/59.7 other 70.8/74.0 unnamed 61.7/62.1
+#slot 14 t=28s tag=
+[thermal] n=310 cpu0-2 81.6/83.6 cpu3-6 89.2/95.4 cpu7 91.5/96.2 cpuss 81.3/82.9 gpu 67.8/68.2 modem 59.7/60.1 other 73.2/74.0 unnamed 61.7/62.9
+#slot 15 t=30s tag=
+[thermal] n=332 cpu0-2 83.6/84.0 cpu3-6 91.1/95.4 cpu7 91.1/96.2 cpuss 82.9/83.7 gpu 69.4/69.8 modem 60.9/60.9 other 74.8/74.8 unnamed 63.7/63.7
+#slot 16 t=32s tag=
+[thermal] n=354 cpu0-2 84.4/85.2 cpu3-6 93.1/95.4 cpu7 95.4/96.2 cpuss 84.5/84.5 gpu 70.2/70.2 modem 61.3/62.1 other 76.0/76.0 unnamed 64.1/64.5
+#slot 17 t=34s tag=
+[thermal] n=377 cpu0-2 85.2/85.6 cpu3-6 94.3/96.2 cpu7 93.9/96.2 cpuss 84.9/85.3 gpu 70.2/71.0 modem 61.7/62.1 other 76.0/76.4 unnamed 64.9/64.9
+#slot 18 t=36s tag=
+[thermal] n=400 cpu0-2 85.6/86.0 cpu3-6 94.3/96.2 cpu7 93.1/96.2 cpuss 85.3/85.3 gpu 71.0/71.0 modem 62.9/62.9 other 76.4/76.8 unnamed 64.9/65.3
+#slot 19 t=38s tag=
+[thermal] n=423 cpu0-2 84.8/86.0 cpu3-6 92.3/96.2 cpu7 93.5/96.2 cpuss 85.6/85.6 gpu 71.0/71.4 modem 62.9/63.3 other 76.0/76.8 unnamed 65.3/65.7
+#slot 20 t=40s tag=
+[thermal] n=446 cpu0-2 84.4/86.0 cpu3-6 93.9/96.2 cpu7 93.1/96.2 cpuss 84.1/85.6 gpu 71.8/71.8 modem 62.9/63.3 other 76.4/76.8 unnamed 66.1/66.1
+#slot 21 t=42s tag=
+[thermal] n=469 cpu0-2 85.6/86.4 cpu3-6 91.9/96.2 cpu7 95.0/96.2 cpuss 85.6/85.6 gpu 71.0/71.8 modem 63.3/63.7 other 77.2/77.2 unnamed 66.5/66.5
+#slot 22 t=44s tag=
+[thermal] n=491 cpu0-2 85.6/86.8 cpu3-6 91.1/96.2 cpu7 94.6/96.2 cpuss 85.6/85.6 gpu 71.4/71.8 modem 64.1/64.1 other 77.2/77.6 unnamed 66.5/66.9
+#slot 23 t=46s tag=
+[thermal] n=514 cpu0-2 84.4/86.8 cpu3-6 90.3/96.2 cpu7 95.0/96.2 cpuss 85.3/86.0 gpu 72.2/72.2 modem 64.1/64.5 other 76.8/77.6 unnamed 66.5/66.9
+#slot 24 t=48s tag=
+[thermal] n=537 cpu0-2 86.0/86.8 cpu3-6 93.9/96.2 cpu7 92.3/96.2 cpuss 85.6/86.0 gpu 72.6/72.6 modem 64.5/64.9 other 77.6/78.4 unnamed 66.9/67.3
+#slot 25 t=50s tag=
+[thermal] n=560 cpu0-2 86.0/87.2 cpu3-6 90.7/96.2 cpu7 95.0/96.2 cpuss 85.6/86.8 gpu 72.6/73.0 modem 65.3/65.3 other 76.8/78.8 unnamed 68.0/68.0
+#slot 26 t=52s tag=
+[thermal] n=583 cpu0-2 86.0/87.2 cpu3-6 93.1/96.2 cpu7 93.9/96.2 cpuss 86.0/86.8 gpu 73.0/73.4 modem 65.7/65.7 other 78.8/78.8 unnamed 67.7/68.0
+#slot 27 t=54s tag=
+[thermal] n=606 cpu0-2 85.6/87.6 cpu3-6 92.3/97.4 cpu7 94.6/97.0 cpuss 86.0/86.8 gpu 73.4/73.8 modem 66.1/66.1 other 78.8/79.2 unnamed 68.0/68.4
+#slot 28 t=56s tag=
+[thermal] n=629 cpu0-2 86.8/87.6 cpu3-6 93.9/97.4 cpu7 93.1/97.0 cpuss 86.0/87.2 gpu 73.4/73.8 modem 66.1/66.5 other 78.8/79.6 unnamed 68.4/68.4
+#slot 29 t=58s tag=
+[thermal] n=651 cpu0-2 88.0/88.0 cpu3-6 93.1/97.4 cpu7 94.6/97.0 cpuss 87.2/87.6 gpu 73.4/74.2 modem 66.5/66.9 other 80.0/80.0 unnamed 68.8/69.2
+#slot 30 t=60s tag=
+[thermal] n=673 cpu0-2 87.2/88.4 cpu3-6 93.5/97.4 cpu7 93.9/97.0 cpuss 87.6/87.6 gpu 73.8/74.2 modem 66.9/66.9 other 79.6/80.0 unnamed 68.8/69.2
+#slot 31 t=62s tag=
+[thermal] n=696 cpu0-2 86.8/88.4 cpu3-6 91.9/97.4 cpu7 94.3/97.0 cpuss 86.4/88.0 gpu 74.2/74.6 modem 67.3/67.3 other 79.6/80.0 unnamed 68.8/69.6
+#slot 32 t=64s tag=
+[thermal] n=719 cpu0-2 87.6/88.4 cpu3-6 90.7/97.4 cpu7 94.3/97.4 cpuss 86.8/88.0 gpu 73.8/74.6 modem 67.3/67.3 other 79.6/80.0 unnamed 69.6/70.0
+#slot 33 t=66s tag=
+[thermal] n=742 cpu0-2 86.8/88.4 cpu3-6 93.5/97.4 cpu7 94.6/97.4 cpuss 87.2/88.0 gpu 74.6/74.9 modem 67.7/67.7 other 79.6/80.4 unnamed 69.6/70.0
+#slot 34 t=68s tag=
+[thermal] n=765 cpu0-2 87.6/88.4 cpu3-6 94.3/97.4 cpu7 93.5/97.4 cpuss 88.0/88.0 gpu 74.9/74.9 modem 68.0/68.0 other 80.4/80.8 unnamed 70.0/70.4
+#slot 35 t=70s tag=
+[thermal] n=788 cpu0-2 86.4/88.4 cpu3-6 94.6/97.4 cpu7 95.0/97.4 cpuss 87.2/88.4 gpu 74.9/75.3 modem 68.0/68.4 other 79.6/80.8 unnamed 70.4/70.4
+#slot 36 t=72s tag=
+[thermal] n=811 cpu0-2 87.2/88.4 cpu3-6 93.5/97.4 cpu7 92.7/97.4 cpuss 87.6/88.8 gpu 75.3/75.7 modem 68.8/68.8 other 80.0/81.2 unnamed 70.8/71.2
+#slot 37 t=74s tag=
+[thermal] n=833 cpu0-2 87.2/89.2 cpu3-6 93.9/97.4 cpu7 93.5/97.4 cpuss 88.0/89.2 gpu 75.7/76.1 modem 68.4/69.2 other 81.6/81.6 unnamed 71.2/71.6
+#slot 38 t=76s tag=
+[thermal] n=856 cpu0-2 88.0/89.2 cpu3-6 93.9/97.4 cpu7 94.3/97.4 cpuss 88.8/89.2 gpu 75.7/76.1 modem 69.2/69.2 other 80.8/81.6 unnamed 71.6/71.6
+#slot 39 t=78s tag=
+[thermal] n=879 cpu0-2 88.8/89.2 cpu3-6 93.9/97.4 cpu7 95.0/97.4 cpuss 88.4/89.2 gpu 75.3/76.1 modem 69.2/69.6 other 81.2/81.6 unnamed 71.2/72.0
+#slot 40 t=80s tag=
+[thermal] n=902 cpu0-2 87.6/89.2 cpu3-6 91.5/97.4 cpu7 93.5/97.4 cpuss 88.0/89.2 gpu 76.1/76.5 modem 69.6/70.0 other 79.6/82.0 unnamed 72.0/72.0
+#slot 41 t=82s tag=
+[thermal] n=925 cpu0-2 88.4/89.6 cpu3-6 93.1/97.4 cpu7 95.0/97.4 cpuss 88.4/89.2 gpu 76.5/76.5 modem 70.0/70.0 other 81.6/82.4 unnamed 72.0/72.4
+#slot 42 t=84s tag=
+[thermal] n=948 cpu0-2 88.4/89.6 cpu3-6 93.5/97.4 cpu7 93.5/97.4 cpuss 88.0/89.2 gpu 76.5/77.3 modem 70.4/70.4 other 82.4/82.4 unnamed 72.4/72.4
+#slot 43 t=86s tag=
+[thermal] n=971 cpu0-2 89.2/89.6 cpu3-6 93.1/97.4 cpu7 94.6/97.4 cpuss 88.8/89.2 gpu 76.5/77.3 modem 70.0/70.4 other 82.0/82.4 unnamed 72.0/72.8
+#slot 44 t=88s tag=
+[thermal] n=994 cpu0-2 88.4/89.6 cpu3-6 93.1/97.4 cpu7 93.1/97.4 cpuss 88.4/89.2 gpu 76.1/78.1 modem 70.4/71.2 other 82.0/82.8 unnamed 72.8/73.2
+#slot 45 t=90s tag=
+[thermal] n=1017 cpu0-2 88.4/89.6 cpu3-6 92.3/97.4 cpu7 95.4/97.4 cpuss 88.0/89.2 gpu 76.9/78.1 modem 70.4/71.2 other 82.0/82.8 unnamed 72.8/73.2
+#slot 46 t=92s tag=
+[thermal] n=1039 cpu0-2 88.0/89.6 cpu3-6 92.7/97.4 cpu7 93.1/97.4 cpuss 88.8/89.6 gpu 76.9/78.1 modem 70.8/71.2 other 82.0/82.8 unnamed 72.8/73.2
+#slot 47 t=94s tag=
+[thermal] n=1062 cpu0-2 88.8/89.6 cpu3-6 91.1/97.4 cpu7 95.0/97.4 cpuss 89.2/89.6 gpu 76.9/78.1 modem 71.2/71.2 other 82.4/83.6 unnamed 72.8/73.6
+#slot 48 t=96s tag=
+[thermal] n=1085 cpu0-2 89.2/89.6 cpu3-6 93.9/97.4 cpu7 93.5/97.4 cpuss 88.8/90.0 gpu 77.3/78.1 modem 71.2/71.6 other 83.2/83.6 unnamed 73.2/73.6
+#slot 49 t=98s tag=
+[thermal] n=1108 cpu0-2 88.8/91.9 cpu3-6 92.3/97.4 cpu7 94.6/97.4 cpuss 89.6/90.7 gpu 77.7/78.1 modem 71.2/71.6 other 83.2/85.2 unnamed 73.2/74.0
+#slot 50 t=100s tag=
+[thermal] n=1131 cpu0-2 90.0/91.9 cpu3-6 94.3/97.4 cpu7 93.5/97.4 cpuss 89.2/90.7 gpu 77.3/78.1 modem 71.6/72.0 other 83.2/85.2 unnamed 73.2/74.0
+#slot 51 t=102s tag=
+[thermal] n=1154 cpu0-2 88.8/91.9 cpu3-6 92.3/97.4 cpu7 94.6/97.4 cpuss 89.2/90.7 gpu 78.1/78.1 modem 72.0/72.0 other 83.6/85.2 unnamed 73.6/74.0
+#slot 52 t=104s tag=
+[thermal] n=1177 cpu0-2 88.4/91.9 cpu3-6 91.5/97.4 cpu7 93.9/97.4 cpuss 89.6/90.7 gpu 78.1/78.9 modem 72.0/72.4 other 83.6/85.2 unnamed 74.0/74.4
+#slot 53 t=106s tag=
+[thermal] n=1200 cpu0-2 88.8/91.9 cpu3-6 92.3/97.4 cpu7 94.3/97.4 cpuss 89.2/90.7 gpu 78.5/79.3 modem 72.4/72.4 other 83.6/85.2 unnamed 74.4/74.8
+#slot 54 t=108s tag=
+[thermal] n=1223 cpu0-2 89.6/91.9 cpu3-6 94.3/97.4 cpu7 94.6/97.4 cpuss 90.3/90.7 gpu 78.5/79.3 modem 72.8/72.8 other 83.6/85.2 unnamed 74.8/74.8
+#slot 55 t=110s tag=
+[thermal] n=1245 cpu0-2 89.6/91.9 cpu3-6 92.7/97.4 cpu7 94.6/97.4 cpuss 89.6/90.7 gpu 78.5/79.3 modem 72.4/72.8 other 84.0/85.2 unnamed 74.8/74.8
+#slot 56 t=112s tag=
+[thermal] n=1268 cpu0-2 89.6/91.9 cpu3-6 93.5/97.4 cpu7 93.1/97.4 cpuss 90.3/90.7 gpu 79.7/79.7 modem 72.8/73.2 other 84.0/85.2 unnamed 74.8/75.2
+#slot 57 t=114s tag=
+[thermal] n=1291 cpu0-2 89.6/91.9 cpu3-6 91.9/97.4 cpu7 95.0/97.4 cpuss 90.0/90.7 gpu 78.5/79.7 modem 72.8/73.2 other 83.6/85.2 unnamed 74.8/75.2
+#slot 58 t=116s tag=
+[thermal] n=1314 cpu0-2 89.2/91.9 cpu3-6 93.9/97.4 cpu7 94.6/97.4 cpuss 90.3/90.7 gpu 79.3/79.7 modem 73.2/73.6 other 83.6/85.2 unnamed 75.2/75.6
+#slot 59 t=118s tag=
+[thermal] n=1337 cpu0-2 89.6/91.9 cpu3-6 92.3/97.4 cpu7 94.6/97.4 cpuss 90.0/90.7 gpu 78.9/79.7 modem 73.2/73.6 other 84.4/85.2 unnamed 75.2/75.6
+#slot 60 t=120s tag=
+[thermal] n=1360 cpu0-2 89.6/91.9 cpu3-6 94.3/97.4 cpu7 95.4/97.4 cpuss 90.0/90.7 gpu 79.3/79.7 modem 73.6/73.6 other 84.4/85.2 unnamed 75.6/75.6
+#slot 61 t=122s tag=
+[thermal] n=1383 cpu0-2 87.2/91.9 cpu3-6 91.9/97.4 cpu7 94.3/97.4 cpuss 89.2/90.7 gpu 78.9/79.7 modem 73.6/74.0 other 81.6/85.2 unnamed 75.2/75.6
+#slot 62 t=124s tag=
+[thermal] n=1406 cpu0-2 88.8/91.9 cpu3-6 90.3/97.4 cpu7 94.6/97.4 cpuss 89.2/91.1 gpu 78.9/79.7 modem 74.0/74.0 other 83.2/85.2 unnamed 75.2/76.0
+#slot 63 t=126s tag=
+[thermal] n=1429 cpu0-2 88.4/91.9 cpu3-6 94.3/97.4 cpu7 93.1/97.4 cpuss 89.2/91.1 gpu 78.9/80.1 modem 73.6/74.4 other 82.8/85.2 unnamed 75.6/76.0
+#slot 64 t=128s tag=
+[thermal] n=1451 cpu0-2 89.6/91.9 cpu3-6 91.9/97.4 cpu7 93.1/97.4 cpuss 90.0/91.1 gpu 80.1/80.5 modem 74.4/74.4 other 83.6/85.2 unnamed 76.0/76.0
+#slot 65 t=130s tag=
+[thermal] n=1474 cpu0-2 87.2/91.9 cpu3-6 91.5/97.4 cpu7 95.0/97.4 cpuss 89.6/91.1 gpu 79.3/80.5 modem 74.0/74.4 other 82.4/85.2 unnamed 76.0/76.0
+#slot 66 t=132s tag=
+[thermal] n=1497 cpu0-2 90.4/91.9 cpu3-6 95.0/97.4 cpu7 94.3/97.4 cpuss 91.5/91.9 gpu 79.7/80.5 modem 74.4/74.8 other 86.0/86.4 unnamed 76.0/76.4
+#slot 67 t=134s tag=
+[thermal] n=1520 cpu0-2 88.8/91.9 cpu3-6 91.9/97.4 cpu7 94.6/97.4 cpuss 89.6/91.9 gpu 79.7/80.9 modem 74.4/74.8 other 83.6/86.4 unnamed 76.0/76.4
+#slot 68 t=136s tag=
+[thermal] n=1543 cpu0-2 89.2/91.9 cpu3-6 92.7/97.4 cpu7 94.6/98.6 cpuss 89.6/91.9 gpu 79.7/80.9 modem 74.4/74.8 other 83.6/86.4 unnamed 76.0/76.4
+#slot 69 t=138s tag=
+[thermal] n=1566 cpu0-2 88.4/91.9 cpu3-6 94.3/97.4 cpu7 94.6/98.6 cpuss 89.6/91.9 gpu 79.7/80.9 modem 74.4/74.8 other 83.6/86.4 unnamed 76.0/76.4
+#slot 70 t=140s tag=
+[thermal] n=1589 cpu0-2 90.0/91.9 cpu3-6 93.5/97.4 cpu7 95.0/98.6 cpuss 90.0/91.9 gpu 80.1/80.9 modem 74.8/74.8 other 84.8/86.4 unnamed 76.4/76.8
+#slot 71 t=142s tag=
+[thermal] n=1612 cpu0-2 91.1/91.9 cpu3-6 91.9/97.4 cpu7 94.3/98.6 cpuss 91.1/91.9 gpu 79.7/80.9 modem 74.8/75.2 other 85.2/86.4 unnamed 76.0/76.8
+#slot 72 t=144s tag=
+[thermal] n=1634 cpu0-2 88.4/91.9 cpu3-6 94.3/97.4 cpu7 94.3/98.6 cpuss 90.3/91.9 gpu 80.5/80.9 modem 75.2/75.2 other 84.8/86.4 unnamed 76.4/77.2
+#slot 73 t=146s tag=
+[thermal] n=1657 cpu0-2 90.7/91.9 cpu3-6 93.9/97.4 cpu7 93.9/98.6 cpuss 90.7/91.9 gpu 80.1/81.3 modem 75.2/75.6 other 85.2/86.4 unnamed 77.2/77.2
+#slot 74 t=148s tag=
+[thermal] n=1680 cpu0-2 90.0/91.9 cpu3-6 92.7/97.4 cpu7 94.3/98.6 cpuss 91.5/91.9 gpu 80.5/81.3 modem 75.2/75.6 other 85.2/86.4 unnamed 77.2/77.2
+#slot 75 t=150s tag=
+[thermal] n=1703 cpu0-2 90.7/91.9 cpu3-6 92.7/97.4 cpu7 95.0/98.6 cpuss 91.1/91.9 gpu 80.5/81.3 modem 75.2/75.6 other 85.6/86.4 unnamed 76.8/77.2
+#slot 76 t=152s tag=
+[thermal] n=1726 cpu0-2 91.1/91.9 cpu3-6 93.9/97.4 cpu7 95.0/98.6 cpuss 91.1/91.9 gpu 80.9/81.3 modem 75.6/75.6 other 85.6/86.4 unnamed 77.2/77.6
+#slot 77 t=154s tag=
+[thermal] n=1749 cpu0-2 91.1/91.9 cpu3-6 94.3/97.4 cpu7 94.6/98.6 cpuss 91.1/91.9 gpu 80.5/81.3 modem 75.6/76.0 other 86.0/86.4 unnamed 77.2/77.6
+#slot 78 t=156s tag=
+[thermal] n=1772 cpu0-2 89.6/91.9 cpu3-6 91.9/97.4 cpu7 95.0/98.6 cpuss 90.7/91.9 gpu 80.9/81.3 modem 75.6/76.0 other 85.6/86.4 unnamed 77.6/77.6
+#slot 79 t=158s tag=
+[thermal] n=1795 cpu0-2 91.1/91.9 cpu3-6 93.9/97.4 cpu7 94.3/98.6 cpuss 90.3/91.9 gpu 80.5/81.3 modem 76.0/76.0 other 85.6/86.8 unnamed 77.6/78.0
+#slot 80 t=160s tag=
+[thermal] n=1817 cpu0-2 91.5/91.9 cpu3-6 93.1/97.4 cpu7 93.9/98.6 cpuss 91.1/91.9 gpu 80.9/81.3 modem 75.6/76.0 other 85.2/86.8 unnamed 77.6/78.0
+#slot 81 t=162s tag=
+[thermal] n=1840 cpu0-2 91.1/92.3 cpu3-6 94.3/97.4 cpu7 94.3/98.6 cpuss 91.1/91.9 gpu 80.9/81.3 modem 75.6/76.4 other 86.0/86.8 unnamed 77.6/78.0
+#slot 82 t=164s tag=
+[thermal] n=1863 cpu0-2 91.1/94.3 cpu3-6 93.9/97.4 cpu7 93.9/98.6 cpuss 91.5/93.9 gpu 80.9/81.3 modem 75.6/76.4 other 86.0/88.0 unnamed 77.6/78.4
+#slot 83 t=166s tag=
+[thermal] n=1887 cpu0-2 91.1/94.3 cpu3-6 92.7/97.4 cpu7 95.4/98.6 cpuss 91.5/93.9 gpu 80.5/81.3 modem 76.0/76.4 other 86.0/88.0 unnamed 77.6/78.4
+#slot 84 t=168s tag=
+[thermal] n=1910 cpu0-2 90.4/94.3 cpu3-6 94.6/97.4 cpu7 93.5/98.6 cpuss 90.0/93.9 gpu 80.1/81.3 modem 75.2/76.4 other 85.6/88.0 unnamed 77.2/78.4
+#slot 85 t=170s tag=
+[thermal] n=1933 cpu0-2 91.1/94.3 cpu3-6 91.9/97.4 cpu7 93.5/98.6 cpuss 91.1/93.9 gpu 80.5/81.3 modem 76.0/76.4 other 86.0/88.0 unnamed 77.2/78.4
+#slot 86 t=172s tag=
+[thermal] n=1956 cpu0-2 91.1/94.3 cpu3-6 94.3/97.4 cpu7 93.9/98.6 cpuss 89.6/93.9 gpu 80.1/81.3 modem 76.0/76.4 other 84.8/88.0 unnamed 77.2/78.4
+#slot 87 t=174s tag=
+[thermal] n=1979 cpu0-2 87.2/94.3 cpu3-6 90.7/97.4 cpu7 95.0/98.6 cpuss 88.8/93.9 gpu 79.7/81.3 modem 75.6/76.4 other 84.4/88.0 unnamed 77.6/78.4
+#slot 88 t=176s tag=
+[thermal] n=2002 cpu0-2 88.4/94.3 cpu3-6 94.3/97.4 cpu7 90.7/98.6 cpuss 88.0/93.9 gpu 78.9/81.3 modem 75.6/76.4 other 84.0/88.0 unnamed 76.8/78.4
+#slot 89 t=178s tag=
+[thermal] n=2025 cpu0-2 93.1/94.3 cpu3-6 93.5/97.4 cpu7 94.6/98.6 cpuss 91.9/93.9 gpu 80.1/81.3 modem 76.4/76.4 other 88.0/88.8 unnamed 77.6/78.4
+#slot 90 t=180s tag=
+[thermal] n=2047 cpu0-2 90.4/94.3 cpu3-6 91.5/97.4 cpu7 93.5/98.6 cpuss 90.3/93.9 gpu 80.5/81.3 modem 76.4/76.4 other 86.0/88.8 unnamed 78.0/78.4
+#slot 91 t=182s tag=
+[thermal] n=2070 cpu0-2 88.4/94.3 cpu3-6 94.3/97.4 cpu7 89.6/98.6 cpuss 89.2/93.9 gpu 80.5/81.3 modem 76.4/76.8 other 84.8/88.8 unnamed 77.6/78.4
+#slot 92 t=184s tag=
+[thermal] n=2093 cpu0-2 89.6/94.3 cpu3-6 93.9/97.4 cpu7 88.8/98.6 cpuss 89.6/93.9 gpu 79.7/81.3 modem 76.0/76.8 other 85.2/88.8 unnamed 77.6/78.4
+#slot 93 t=186s tag=
+[thermal] n=2116 cpu0-2 90.7/94.3 cpu3-6 94.6/97.4 cpu7 94.6/98.6 cpuss 91.1/93.9 gpu 80.5/81.3 modem 76.4/76.8 other 87.2/88.8 unnamed 77.6/78.4
+#slot 94 t=188s tag=
+[thermal] n=2139 cpu0-2 91.1/94.3 cpu3-6 94.3/97.4 cpu7 90.0/98.6 cpuss 90.3/93.9 gpu 80.5/81.3 modem 76.4/76.8 other 87.2/88.8 unnamed 77.6/78.4
+#slot 95 t=190s tag=
+[thermal] n=2162 cpu0-2 93.1/94.3 cpu3-6 90.7/97.4 cpu7 94.6/100.5 cpuss 93.1/93.9 gpu 80.9/81.3 modem 76.4/76.8 other 88.8/88.8 unnamed 78.0/78.4
+#slot 96 t=192s tag=
+[thermal] n=2185 cpu0-2 91.1/94.3 cpu3-6 91.5/97.4 cpu7 95.0/100.5 cpuss 91.5/94.3 gpu 80.9/81.3 modem 76.8/77.2 other 87.2/89.6 unnamed 78.4/78.8
+#slot 97 t=194s tag=
+[thermal] n=2208 cpu0-2 92.7/94.3 cpu3-6 93.1/97.4 cpu7 95.0/100.5 cpuss 91.5/94.3 gpu 81.3/81.3 modem 77.2/77.2 other 88.0/89.6 unnamed 78.4/78.8
+#slot 98 t=196s tag=
+[thermal] n=2230 cpu0-2 92.7/94.7 cpu3-6 94.3/97.4 cpu7 95.4/100.5 cpuss 92.7/94.6 gpu 81.3/81.3 modem 77.2/77.2 other 88.8/89.6 unnamed 78.8/79.2
+#slot 99 t=198s tag=
+[thermal] n=2253 cpu0-2 91.9/94.7 cpu3-6 93.9/97.4 cpu7 91.9/100.5 cpuss 91.5/94.6 gpu 80.9/81.3 modem 77.2/77.6 other 88.0/90.0 unnamed 78.8/79.2
+#slot 100 t=200s tag=
+[thermal] n=2276 cpu0-2 91.5/94.7 cpu3-6 93.5/97.4 cpu7 92.3/100.5 cpuss 91.5/94.6 gpu 80.9/81.7 modem 77.2/77.6 other 88.0/90.0 unnamed 78.8/79.2
+#slot 101 t=202s tag=
+[thermal] n=2299 cpu0-2 92.3/94.7 cpu3-6 94.3/97.4 cpu7 91.5/100.5 cpuss 91.5/94.6 gpu 81.7/82.1 modem 77.6/77.6 other 87.6/90.0 unnamed 78.8/79.2
+#slot 102 t=204s tag=
+[thermal] n=2322 cpu0-2 93.5/95.5 cpu3-6 92.3/97.4 cpu7 94.3/100.5 cpuss 93.1/94.6 gpu 81.7/82.1 modem 77.6/77.6 other 88.4/90.0 unnamed 79.2/79.2
+#slot 103 t=206s tag=
+[thermal] n=2345 cpu0-2 90.7/95.5 cpu3-6 93.9/97.4 cpu7 90.3/100.5 cpuss 91.1/94.6 gpu 80.5/82.4 modem 77.2/77.6 other 86.8/90.0 unnamed 78.8/79.6
+#slot 104 t=208s tag=
+[thermal] n=2368 cpu0-2 93.9/95.5 cpu3-6 94.3/97.4 cpu7 91.1/100.5 cpuss 93.1/94.6 gpu 81.3/82.4 modem 77.2/77.6 other 88.4/90.0 unnamed 78.8/79.6
+#slot 105 t=210s tag=
+[thermal] n=2391 cpu0-2 91.9/95.5 cpu3-6 94.3/97.4 cpu7 90.3/100.5 cpuss 91.5/94.6 gpu 81.3/82.4 modem 77.6/78.0 other 87.6/90.0 unnamed 79.2/79.6
+#slot 106 t=212s tag=
+[thermal] n=2413 cpu0-2 91.9/95.5 cpu3-6 94.3/97.4 cpu7 95.4/100.5 cpuss 92.7/94.6 gpu 80.9/82.4 modem 77.6/78.0 other 88.0/90.0 unnamed 78.8/79.6
+#slot 107 t=214s tag=
+[thermal] n=2436 cpu0-2 91.5/95.5 cpu3-6 93.9/97.4 cpu7 89.2/100.5 cpuss 90.7/94.6 gpu 80.5/82.4 modem 77.6/78.0 other 88.0/90.0 unnamed 79.2/79.6
+#slot 108 t=216s tag=
+[thermal] n=2459 cpu0-2 92.3/95.5 cpu3-6 94.3/97.4 cpu7 92.7/100.5 cpuss 91.5/95.0 gpu 81.3/82.4 modem 78.0/78.0 other 88.0/90.0 unnamed 78.8/79.6
+#slot 109 t=218s tag=
+[thermal] n=2482 cpu0-2 91.9/95.5 cpu3-6 94.3/97.4 cpu7 90.7/100.5 cpuss 91.9/95.0 gpu 81.7/82.4 modem 78.4/78.4 other 88.8/90.0 unnamed 79.2/79.6
+#slot 110 t=220s tag=
+[thermal] n=2505 cpu0-2 90.7/95.5 cpu3-6 94.6/97.4 cpu7 89.6/100.5 cpuss 90.3/95.0 gpu 81.3/82.4 modem 77.6/78.4 other 86.0/90.0 unnamed 78.8/79.6
+#slot 111 t=222s tag=
+[thermal] n=2528 cpu0-2 92.7/95.5 cpu3-6 93.1/97.4 cpu7 94.6/100.5 cpuss 92.3/95.0 gpu 82.1/82.4 modem 77.6/78.4 other 88.8/90.0 unnamed 79.6/79.6
+#slot 112 t=224s tag=
+[thermal] n=2551 cpu0-2 93.1/95.5 cpu3-6 94.6/97.4 cpu7 94.6/100.5 cpuss 93.1/95.0 gpu 82.1/82.8 modem 78.4/78.4 other 88.8/90.4 unnamed 79.6/80.0
+#slot 113 t=226s tag=
+[thermal] n=2574 cpu0-2 93.5/95.5 cpu3-6 91.9/97.4 cpu7 93.5/100.5 cpuss 93.5/95.0 gpu 82.4/83.2 modem 78.4/78.4 other 89.6/90.7 unnamed 80.0/80.8
+#slot 114 t=228s tag=
+[thermal] n=2596 cpu0-2 93.5/95.5 cpu3-6 93.5/97.4 cpu7 94.6/100.5 cpuss 93.1/95.0 gpu 82.1/83.2 modem 78.4/78.8 other 89.2/90.7 unnamed 80.0/80.8
+#slot 115 t=230s tag=
+[thermal] n=2619 cpu0-2 93.5/95.5 cpu3-6 92.7/97.4 cpu7 94.6/100.5 cpuss 93.5/95.0 gpu 82.4/83.2 modem 78.8/78.8 other 89.2/90.7 unnamed 80.0/80.8
+#slot 116 t=232s tag=
+[thermal] n=2642 cpu0-2 93.5/95.5 cpu3-6 94.6/97.4 cpu7 92.7/100.5 cpuss 93.1/95.0 gpu 82.4/83.2 modem 78.4/78.8 other 89.2/90.7 unnamed 80.4/80.8
+#slot 117 t=234s tag=
+[thermal] n=2665 cpu0-2 84.4/95.5 cpu3-6 93.9/97.4 cpu7 84.5/100.5 cpuss 84.9/95.0 gpu 79.3/83.2 modem 77.6/78.8 other 81.2/90.7 unnamed 78.8/80.8
+#slot 118 t=236s tag=
+[thermal] n=2688 cpu0-2 89.6/95.5 cpu3-6 94.3/97.4 cpu7 95.0/100.5 cpuss 90.0/95.0 gpu 81.7/83.2 modem 77.2/78.8 other 84.0/90.7 unnamed 78.4/80.8
+#slot 119 t=238s tag=
+[thermal] n=2711 cpu0-2 92.3/95.5 cpu3-6 94.3/97.4 cpu7 94.6/100.5 cpuss 91.9/95.0 gpu 81.7/83.2 modem 77.6/78.8 other 86.8/90.7 unnamed 79.6/80.8
+#slot 120 t=240s tag=
+[thermal] n=2734 cpu0-2 91.9/95.5 cpu3-6 93.9/97.4 cpu7 92.7/100.5 cpuss 90.7/95.0 gpu 81.7/83.2 modem 77.6/78.8 other 86.4/90.7 unnamed 78.4/80.8
+#slot 121 t=242s tag=
+[thermal] n=2756 cpu0-2 91.1/95.5 cpu3-6 92.7/97.4 cpu7 95.4/100.5 cpuss 91.1/95.0 gpu 81.7/83.2 modem 78.4/78.8 other 87.2/90.7 unnamed 79.6/80.8
+#slot 122 t=244s tag=
+[thermal] n=2779 cpu0-2 91.9/95.5 cpu3-6 94.6/97.4 cpu7 92.7/100.5 cpuss 91.5/95.0 gpu 81.7/83.2 modem 77.6/78.8 other 87.2/90.7 unnamed 79.2/80.8
+#slot 123 t=246s tag=
+[thermal] n=2802 cpu0-2 83.2/95.5 cpu3-6 94.3/97.4 cpu7 83.3/100.5 cpuss 82.9/95.0 gpu 78.9/83.2 modem 76.8/78.8 other 80.0/90.7 unnamed 77.6/80.8
+#slot 124 t=248s tag=
+[thermal] n=2825 cpu0-2 80.8/95.5 cpu3-6 92.7/97.4 cpu7 82.9/100.5 cpuss 82.9/95.0 gpu 78.1/83.2 modem 76.4/78.8 other 79.6/90.7 unnamed 77.2/80.8
+#slot 125 t=250s tag=
+[thermal] n=2848 cpu0-2 78.8/95.5 cpu3-6 88.8/97.4 cpu7 81.0/100.5 cpuss 80.6/95.0 gpu 76.5/83.2 modem 75.6/78.8 other 77.6/90.7 unnamed 76.0/80.8
+#slot 126 t=252s tag=
+[thermal] n=2871 cpu0-2 79.6/95.5 cpu3-6 91.1/97.4 cpu7 80.2/100.5 cpuss 79.8/95.0 gpu 75.7/83.2 modem 74.8/78.8 other 76.8/90.7 unnamed 75.2/80.8
+#slot 127 t=254s tag=
+[thermal] n=2894 cpu0-2 78.8/95.5 cpu3-6 90.0/97.4 cpu7 79.8/100.5 cpuss 79.4/95.0 gpu 75.3/83.2 modem 74.8/78.8 other 76.8/90.7 unnamed 74.8/80.8
+#slot 128 t=256s tag=
+[thermal] n=2917 cpu0-2 78.8/95.5 cpu3-6 90.0/97.4 cpu7 79.4/100.5 cpuss 79.0/95.0 gpu 75.7/83.2 modem 74.4/78.8 other 76.8/90.7 unnamed 75.2/80.8
+#slot 129 t=258s tag=
+[thermal] n=2939 cpu0-2 78.8/95.5 cpu3-6 80.2/97.4 cpu7 90.3/100.5 cpuss 80.2/95.0 gpu 75.7/83.2 modem 74.8/78.8 other 77.2/90.7 unnamed 75.2/80.8
+#slot 130 t=260s tag=
+[thermal] n=2962 cpu0-2 77.2/95.5 cpu3-6 79.0/97.4 cpu7 88.8/100.5 cpuss 79.0/95.0 gpu 75.3/83.2 modem 74.8/78.8 other 76.4/90.7 unnamed 74.8/80.8
+#slot 131 t=262s tag=
+[thermal] n=2985 cpu0-2 77.2/95.5 cpu3-6 88.8/97.4 cpu7 79.0/100.5 cpuss 78.6/95.0 gpu 74.9/83.2 modem 74.4/78.8 other 76.4/90.7 unnamed 74.4/80.8
+#slot 132 t=264s tag=
+[thermal] n=3008 cpu0-2 76.4/95.5 cpu3-6 88.8/97.4 cpu7 78.6/100.5 cpuss 78.2/95.0 gpu 74.6/83.2 modem 73.6/78.8 other 76.0/90.7 unnamed 74.0/80.8
+#slot 133 t=266s tag=
+[thermal] n=3031 cpu0-2 76.8/95.5 cpu3-6 89.6/97.4 cpu7 79.0/100.5 cpuss 79.0/95.0 gpu 74.9/83.2 modem 73.6/78.8 other 75.6/90.7 unnamed 74.0/80.8
+#slot 134 t=268s tag=
+[thermal] n=3054 cpu0-2 77.6/95.5 cpu3-6 88.8/97.4 cpu7 79.4/100.5 cpuss 79.0/95.0 gpu 75.7/83.2 modem 74.4/78.8 other 76.4/90.7 unnamed 74.4/80.8
+#slot 135 t=270s tag=
+[thermal] n=3077 cpu0-2 77.2/95.5 cpu3-6 88.4/97.4 cpu7 79.0/100.5 cpuss 78.6/95.0 gpu 74.9/83.2 modem 73.6/78.8 other 75.6/90.7 unnamed 74.0/80.8
+#slot 136 t=272s tag=
+[thermal] n=3099 cpu0-2 76.8/95.5 cpu3-6 86.0/97.4 cpu7 78.2/100.5 cpuss 78.2/95.0 gpu 74.6/83.2 modem 73.6/78.8 other 75.6/90.7 unnamed 73.6/80.8
+#slot 137 t=274s tag=
+[thermal] n=3122 cpu0-2 76.0/95.5 cpu3-6 86.8/97.4 cpu7 77.8/100.5 cpuss 77.4/95.0 gpu 74.2/83.2 modem 73.2/78.8 other 75.2/90.7 unnamed 73.6/80.8
+#slot 138 t=276s tag=
+[thermal] n=3145 cpu0-2 77.2/95.5 cpu3-6 87.6/97.4 cpu7 77.4/100.5 cpuss 77.4/95.0 gpu 74.2/83.2 modem 73.2/78.8 other 74.8/90.7 unnamed 73.2/80.8
+#slot 139 t=278s tag=
+[thermal] n=3168 cpu0-2 78.8/95.5 cpu3-6 88.8/97.4 cpu7 80.2/100.5 cpuss 79.8/95.0 gpu 74.9/83.2 modem 73.6/78.8 other 76.8/90.7 unnamed 74.0/80.8
+#slot 140 t=280s tag=
+[thermal] n=3191 cpu0-2 76.0/95.5 cpu3-6 85.6/97.4 cpu7 77.8/100.5 cpuss 77.8/95.0 gpu 74.2/83.2 modem 72.8/78.8 other 74.9/90.7 unnamed 73.2/80.8
+#slot 141 t=282s tag=
+[thermal] n=3214 cpu0-2 77.2/95.5 cpu3-6 87.6/97.4 cpu7 77.8/100.5 cpuss 77.4/95.0 gpu 73.8/83.2 modem 72.8/78.8 other 74.8/90.7 unnamed 73.2/80.8
+#slot 142 t=284s tag=
+[thermal] n=3237 cpu0-2 76.8/95.5 cpu3-6 88.0/97.4 cpu7 77.4/100.5 cpuss 77.4/95.0 gpu 73.8/83.2 modem 72.8/78.8 other 74.8/90.7 unnamed 73.2/80.8
+#slot 143 t=286s tag=
+[thermal] n=3259 cpu0-2 75.6/95.5 cpu3-6 85.3/97.4 cpu7 77.4/100.5 cpuss 77.4/95.0 gpu 73.8/83.2 modem 72.8/78.8 other 74.4/90.7 unnamed 73.2/80.8
+#slot 144 t=288s tag=
+[thermal] n=3282 cpu0-2 77.6/95.5 cpu3-6 90.0/97.4 cpu7 82.9/100.5 cpuss 79.0/95.0 gpu 74.6/83.2 modem 72.4/78.8 other 74.8/90.7 unnamed 72.8/80.8
+#slot 145 t=290s tag=
+[thermal] n=3305 cpu0-2 75.6/95.5 cpu3-6 86.8/97.4 cpu7 77.4/100.5 cpuss 77.0/95.0 gpu 73.4/83.2 modem 72.4/78.8 other 74.4/90.7 unnamed 72.8/80.8
+#slot 146 t=292s tag=
+[thermal] n=3328 cpu0-2 74.8/95.5 cpu3-6 84.5/97.4 cpu7 77.4/100.5 cpuss 77.0/95.0 gpu 73.4/83.2 modem 72.4/78.8 other 74.4/90.7 unnamed 72.8/80.8
+#slot 147 t=294s tag=
+[thermal] n=3351 cpu0-2 74.8/95.5 cpu3-6 77.0/97.4 cpu7 86.4/100.5 cpuss 76.3/95.0 gpu 73.4/83.2 modem 72.4/78.8 other 74.4/90.7 unnamed 72.4/80.8
+#slot 148 t=296s tag=
+[thermal] n=3374 cpu0-2 76.4/95.5 cpu3-6 86.8/97.4 cpu7 76.6/100.5 cpuss 76.6/95.0 gpu 73.0/83.2 modem 72.0/78.8 other 73.6/90.7 unnamed 72.4/80.8
+#slot 149 t=298s tag=
+[thermal] n=3397 cpu0-2 76.0/95.5 cpu3-6 86.4/97.4 cpu7 76.6/100.5 cpuss 76.3/95.0 gpu 73.0/83.2 modem 72.0/78.8 other 73.8/90.7 unnamed 72.0/80.8
+#slot 150 t=301s tag=
+[thermal] n=3419 cpu0-2 76.8/95.5 cpu3-6 87.2/97.4 cpu7 77.0/100.5 cpuss 76.6/95.0 gpu 73.0/83.2 modem 72.4/78.8 other 74.4/90.7 unnamed 72.8/80.8
+#slot 151 t=303s tag=
+[thermal] n=3442 cpu0-2 74.4/95.5 cpu3-6 75.9/97.4 cpu7 86.4/100.5 cpuss 76.3/95.0 gpu 73.0/83.2 modem 72.0/78.8 other 73.6/90.7 unnamed 72.0/80.8
+#slot 152 t=305s tag=
+[thermal] n=3465 cpu0-2 76.0/95.5 cpu3-6 86.4/97.4 cpu7 76.3/100.5 cpuss 76.3/95.0 gpu 73.0/83.2 modem 71.6/78.8 other 73.4/90.7 unnamed 72.4/80.8
+#slot 153 t=307s tag=
+[thermal] n=3488 cpu0-2 74.8/95.5 cpu3-6 84.9/97.4 cpu7 76.3/100.5 cpuss 76.3/95.0 gpu 72.6/83.2 modem 71.6/78.8 other 73.4/90.7 unnamed 72.0/80.8
+#slot 154 t=309s tag=
+[thermal] n=3511 cpu0-2 74.0/95.5 cpu3-6 75.9/97.4 cpu7 85.3/100.5 cpuss 75.9/95.0 gpu 72.6/83.2 modem 71.6/78.8 other 73.6/90.7 unnamed 72.0/80.8
+#slot 155 t=311s tag=
+[thermal] n=3534 cpu0-2 76.4/95.5 cpu3-6 86.8/97.4 cpu7 76.6/100.5 cpuss 76.3/95.0 gpu 73.0/83.2 modem 72.0/78.8 other 74.0/90.7 unnamed 72.0/80.8
+#slot 156 t=313s tag=
+[thermal] n=3557 cpu0-2 76.0/95.5 cpu3-6 86.8/97.4 cpu7 77.0/100.5 cpuss 76.3/95.0 gpu 72.6/83.2 modem 72.0/78.8 other 74.0/90.7 unnamed 72.0/80.8
+#slot 157 t=315s tag=
+[thermal] n=3579 cpu0-2 74.4/95.5 cpu3-6 84.1/97.4 cpu7 75.9/100.5 cpuss 76.3/95.0 gpu 72.6/83.2 modem 71.6/78.8 other 73.2/90.7 unnamed 72.0/80.8
+#slot 158 t=317s tag=
+[thermal] n=3602 cpu0-2 75.2/95.5 cpu3-6 85.6/97.4 cpu7 75.9/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 71.6/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 159 t=319s tag=
+[thermal] n=3625 cpu0-2 74.8/95.5 cpu3-6 83.7/97.4 cpu7 75.5/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 71.2/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 160 t=321s tag=
+[thermal] n=3648 cpu0-2 76.8/95.5 cpu3-6 87.6/97.4 cpu7 77.0/100.5 cpuss 77.0/95.0 gpu 73.0/83.2 modem 72.0/78.8 other 74.0/90.7 unnamed 72.4/80.8
+#slot 161 t=323s tag=
+[thermal] n=3671 cpu0-2 74.8/95.5 cpu3-6 84.9/97.4 cpu7 76.3/100.5 cpuss 75.9/95.0 gpu 72.6/83.2 modem 71.2/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 162 t=325s tag=
+[thermal] n=3694 cpu0-2 74.0/95.5 cpu3-6 85.6/97.4 cpu7 75.5/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 70.8/78.8 other 73.2/90.7 unnamed 71.6/80.8
+#slot 163 t=327s tag=
+[thermal] n=3717 cpu0-2 74.0/95.5 cpu3-6 86.0/97.4 cpu7 75.9/100.5 cpuss 75.5/95.0 gpu 72.2/83.2 modem 70.8/78.8 other 73.2/90.7 unnamed 71.2/80.8
+#slot 164 t=329s tag=
+[thermal] n=3740 cpu0-2 73.2/95.5 cpu3-6 85.3/97.4 cpu7 75.1/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 70.8/78.8 other 72.8/90.7 unnamed 70.8/80.8
+#slot 165 t=331s tag=
+[thermal] n=3762 cpu0-2 76.0/95.5 cpu3-6 86.8/97.4 cpu7 77.4/100.5 cpuss 77.4/95.0 gpu 73.0/83.2 modem 71.2/78.8 other 74.4/90.7 unnamed 72.0/80.8
+#slot 166 t=333s tag=
+[thermal] n=3785 cpu0-2 74.0/95.5 cpu3-6 75.9/97.4 cpu7 84.9/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 71.2/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 167 t=335s tag=
+[thermal] n=3808 cpu0-2 74.0/95.5 cpu3-6 86.0/97.4 cpu7 75.5/100.5 cpuss 75.1/95.0 gpu 71.8/83.2 modem 70.8/78.8 other 72.4/90.7 unnamed 71.2/80.8
+#slot 168 t=337s tag=
+[thermal] n=3831 cpu0-2 81.2/95.5 cpu3-6 89.2/97.4 cpu7 86.4/100.5 cpuss 82.1/95.0 gpu 74.2/83.2 modem 72.0/78.8 other 78.4/90.7 unnamed 72.8/80.8
+#slot 169 t=339s tag=
+[thermal] n=3854 cpu0-2 75.2/95.5 cpu3-6 84.9/97.4 cpu7 76.6/100.5 cpuss 76.6/95.0 gpu 73.0/83.2 modem 71.6/78.8 other 73.6/90.7 unnamed 72.0/80.8
+#slot 170 t=341s tag=
+[thermal] n=3877 cpu0-2 82.4/95.5 cpu3-6 93.9/97.4 cpu7 92.7/100.5 cpuss 83.3/95.0 gpu 75.3/83.2 modem 71.6/78.8 other 76.0/90.7 unnamed 72.4/80.8
+#slot 171 t=343s tag=
+[thermal] n=3900 cpu0-2 75.6/95.5 cpu3-6 86.0/97.4 cpu7 75.9/100.5 cpuss 75.9/95.0 gpu 72.2/83.2 modem 70.8/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 172 t=345s tag=
+[thermal] n=3922 cpu0-2 74.8/95.5 cpu3-6 85.3/97.4 cpu7 75.5/100.5 cpuss 75.5/95.0 gpu 71.8/83.2 modem 70.8/78.8 other 72.8/90.7 unnamed 71.2/80.8
+#slot 173 t=347s tag=
+[thermal] n=3945 cpu0-2 73.6/95.5 cpu3-6 75.1/97.4 cpu7 84.9/100.5 cpuss 74.7/95.0 gpu 71.8/83.2 modem 70.8/78.8 other 72.8/90.7 unnamed 71.2/80.8
+#slot 174 t=349s tag=
+[thermal] n=3968 cpu0-2 75.2/95.5 cpu3-6 85.6/97.4 cpu7 75.5/100.5 cpuss 75.5/95.0 gpu 71.8/83.2 modem 70.8/78.8 other 72.8/90.7 unnamed 70.8/80.8
+#slot 175 t=351s tag=
+[thermal] n=3991 cpu0-2 73.6/95.5 cpu3-6 82.9/97.4 cpu7 74.7/100.5 cpuss 74.7/95.0 gpu 71.8/83.2 modem 70.8/78.8 other 72.8/90.7 unnamed 70.8/80.8
+#slot 176 t=353s tag=
+[thermal] n=4014 cpu0-2 85.2/95.5 cpu3-6 92.3/97.4 cpu7 89.2/100.5 cpuss 82.9/95.0 gpu 74.2/83.2 modem 71.2/78.8 other 78.4/90.7 unnamed 72.0/80.8
+#slot 177 t=355s tag=
+[thermal] n=4037 cpu0-2 77.2/95.5 cpu3-6 79.0/97.4 cpu7 89.2/100.5 cpuss 79.0/95.0 gpu 74.2/83.2 modem 72.4/78.8 other 75.6/90.7 unnamed 73.6/80.8
+#slot 178 t=357s tag=
+[thermal] n=4060 cpu0-2 77.2/95.5 cpu3-6 87.6/97.4 cpu7 77.8/100.5 cpuss 77.0/95.0 gpu 73.8/83.2 modem 72.0/78.8 other 74.0/90.7 unnamed 72.8/80.8
+#slot 179 t=359s tag=
+[thermal] n=4082 cpu0-2 76.4/95.5 cpu3-6 86.4/97.4 cpu7 76.3/100.5 cpuss 76.3/95.0 gpu 72.6/83.2 modem 71.6/78.8 other 73.6/90.7 unnamed 72.0/80.8
+#slot 180 t=361s tag=
+[thermal] n=4105 cpu0-2 75.2/95.5 cpu3-6 86.0/97.4 cpu7 75.1/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 70.8/78.8 other 73.2/90.7 unnamed 71.2/80.8
+#slot 181 t=363s tag=
+[thermal] n=4128 cpu0-2 74.0/95.5 cpu3-6 84.9/97.4 cpu7 76.6/100.5 cpuss 76.3/95.0 gpu 72.6/83.2 modem 71.2/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 182 t=365s tag=
+[thermal] n=4151 cpu0-2 76.0/95.5 cpu3-6 85.3/97.4 cpu7 87.2/100.5 cpuss 77.8/95.0 gpu 72.6/83.2 modem 70.4/78.8 other 73.2/90.7 unnamed 71.6/80.8
+#slot 183 t=367s tag=
+[thermal] n=4174 cpu0-2 74.8/95.5 cpu3-6 84.9/97.4 cpu7 75.1/100.5 cpuss 75.1/95.0 gpu 71.4/83.2 modem 70.4/78.8 other 72.7/90.7 unnamed 70.8/80.8
+#slot 184 t=369s tag=
+[thermal] n=4197 cpu0-2 72.8/95.5 cpu3-6 84.5/97.4 cpu7 75.1/100.5 cpuss 75.1/95.0 gpu 71.4/83.2 modem 70.4/78.8 other 72.4/90.7 unnamed 70.4/80.8
+#slot 185 t=371s tag=
+[thermal] n=4220 cpu0-2 73.2/95.5 cpu3-6 74.7/97.4 cpu7 84.1/100.5 cpuss 74.7/95.0 gpu 71.4/83.2 modem 70.4/78.8 other 72.0/90.7 unnamed 70.4/80.8
+#slot 186 t=373s tag=
+[thermal] n=4242 cpu0-2 74.0/95.5 cpu3-6 84.5/97.4 cpu7 75.5/100.5 cpuss 75.5/95.0 gpu 72.6/83.2 modem 70.8/78.8 other 72.8/90.7 unnamed 70.8/80.8
+#slot 187 t=375s tag=
+[thermal] n=4265 cpu0-2 73.2/95.5 cpu3-6 82.9/97.4 cpu7 75.5/100.5 cpuss 74.7/95.0 gpu 71.8/83.2 modem 70.4/78.8 other 72.4/90.7 unnamed 70.8/80.8
+#slot 188 t=377s tag=
+[thermal] n=4288 cpu0-2 74.4/95.5 cpu3-6 84.9/97.4 cpu7 75.5/100.5 cpuss 74.7/95.0 gpu 71.8/83.2 modem 70.0/78.8 other 72.0/90.7 unnamed 70.8/80.8
+#slot 189 t=379s tag=
+[thermal] n=4311 cpu0-2 72.8/95.5 cpu3-6 74.3/97.4 cpu7 84.9/100.5 cpuss 74.3/95.0 gpu 71.4/83.2 modem 70.0/78.8 other 72.4/90.7 unnamed 70.4/80.8
+#slot 190 t=381s tag=
+[thermal] n=4334 cpu0-2 74.8/95.5 cpu3-6 84.9/97.4 cpu7 74.7/100.5 cpuss 74.7/95.0 gpu 71.8/83.2 modem 70.0/78.8 other 72.0/90.7 unnamed 70.4/80.8
+#slot 191 t=383s tag=
+[thermal] n=4356 cpu0-2 74.8/95.5 cpu3-6 85.3/97.4 cpu7 77.0/100.5 cpuss 76.6/95.0 gpu 72.6/83.2 modem 71.2/78.8 other 73.6/90.7 unnamed 71.6/80.8
+#slot 192 t=385s tag=
+[thermal] n=4379 cpu0-2 73.2/95.5 cpu3-6 84.1/97.4 cpu7 74.7/100.5 cpuss 74.7/95.0 gpu 71.4/83.2 modem 70.4/78.8 other 72.4/90.7 unnamed 70.8/80.8
+#slot 193 t=387s tag=
+[thermal] n=4402 cpu0-2 73.6/95.5 cpu3-6 84.5/97.4 cpu7 74.7/100.5 cpuss 74.3/95.0 gpu 71.4/83.2 modem 70.0/78.8 other 72.0/90.7 unnamed 70.4/80.8
+#slot 194 t=389s tag=
+[thermal] n=4425 cpu0-2 72.8/95.5 cpu3-6 82.5/97.4 cpu7 75.1/100.5 cpuss 74.3/95.0 gpu 71.0/83.2 modem 70.4/78.8 other 72.2/90.7 unnamed 70.4/80.8
+#slot 195 t=391s tag=
+[thermal] n=4447 cpu0-2 72.8/95.5 cpu3-6 82.9/97.4 cpu7 74.3/100.5 cpuss 74.3/95.0 gpu 70.6/83.2 modem 70.0/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 196 t=393s tag=
+[thermal] n=4470 cpu0-2 79.6/95.5 cpu3-6 89.2/97.4 cpu7 81.7/100.5 cpuss 80.6/95.0 gpu 73.8/83.2 modem 70.4/78.8 other 76.8/90.7 unnamed 71.2/80.8
+#slot 197 t=395s tag=
+[thermal] n=4493 cpu0-2 73.2/95.5 cpu3-6 75.1/97.4 cpu7 84.5/100.5 cpuss 75.1/95.0 gpu 71.0/83.2 modem 70.0/78.8 other 72.0/90.7 unnamed 70.4/80.8
+#slot 198 t=397s tag=
+[thermal] n=4515 cpu0-2 73.2/95.5 cpu3-6 83.3/97.4 cpu7 74.7/100.5 cpuss 74.7/95.0 gpu 71.0/83.2 modem 70.4/78.8 other 72.0/90.7 unnamed 70.0/80.8
+#slot 199 t=399s tag=
+[thermal] n=4538 cpu0-2 74.0/95.5 cpu3-6 84.1/97.4 cpu7 74.3/100.5 cpuss 74.3/95.0 gpu 70.6/83.2 modem 70.0/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 200 t=401s tag=
+[thermal] n=4561 cpu0-2 72.4/95.5 cpu3-6 82.1/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 71.0/83.2 modem 69.6/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 201 t=403s tag=
+[thermal] n=4583 cpu0-2 72.4/95.5 cpu3-6 82.5/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 70.0/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 202 t=405s tag=
+[thermal] n=4606 cpu0-2 72.8/95.5 cpu3-6 82.9/97.4 cpu7 74.3/100.5 cpuss 74.3/95.0 gpu 71.4/83.2 modem 70.0/78.8 other 72.0/90.7 unnamed 70.4/80.8
+#slot 203 t=407s tag=
+[thermal] n=4629 cpu0-2 73.6/95.5 cpu3-6 84.9/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 70.2/83.2 modem 69.6/78.8 other 71.6/90.7 unnamed 70.4/80.8
+#slot 204 t=409s tag=
+[thermal] n=4652 cpu0-2 72.4/95.5 cpu3-6 82.5/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.6/78.8 other 71.6/90.7 unnamed 69.6/80.8
+#slot 205 t=411s tag=
+[thermal] n=4674 cpu0-2 73.6/95.5 cpu3-6 83.3/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.6/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 206 t=413s tag=
+[thermal] n=4697 cpu0-2 73.6/95.5 cpu3-6 84.5/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.6/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 207 t=415s tag=
+[thermal] n=4720 cpu0-2 73.2/95.5 cpu3-6 82.5/97.4 cpu7 74.3/100.5 cpuss 74.7/95.0 gpu 71.4/83.2 modem 70.0/78.8 other 72.0/90.7 unnamed 70.0/80.8
+#slot 208 t=417s tag=
+[thermal] n=4742 cpu0-2 72.4/95.5 cpu3-6 81.7/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.6/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 209 t=419s tag=
+[thermal] n=4765 cpu0-2 73.6/95.5 cpu3-6 84.9/97.4 cpu7 73.5/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 70.0/80.8
+#slot 210 t=421s tag=
+[thermal] n=4788 cpu0-2 72.4/95.5 cpu3-6 73.5/97.4 cpu7 83.3/100.5 cpuss 73.9/95.0 gpu 70.2/83.2 modem 69.6/78.8 other 71.2/90.7 unnamed 69.6/80.8
+#slot 211 t=423s tag=
+[thermal] n=4811 cpu0-2 72.0/95.5 cpu3-6 73.9/97.4 cpu7 82.9/100.5 cpuss 73.9/95.0 gpu 70.2/83.2 modem 69.6/78.8 other 71.2/90.7 unnamed 69.6/80.8
+#slot 212 t=425s tag=
+[thermal] n=4833 cpu0-2 72.8/95.5 cpu3-6 84.5/97.4 cpu7 74.7/100.5 cpuss 75.1/95.0 gpu 71.0/83.2 modem 69.6/78.8 other 72.0/90.7 unnamed 70.0/80.8
+#slot 213 t=427s tag=
+[thermal] n=4856 cpu0-2 72.0/95.5 cpu3-6 73.9/97.4 cpu7 83.7/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.6/78.8 other 71.2/90.7 unnamed 70.4/80.8
+#slot 214 t=429s tag=
+[thermal] n=4879 cpu0-2 73.2/95.5 cpu3-6 84.1/97.4 cpu7 73.5/100.5 cpuss 73.5/95.0 gpu 70.2/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 215 t=431s tag=
+[thermal] n=4901 cpu0-2 72.0/95.5 cpu3-6 73.5/97.4 cpu7 83.3/100.5 cpuss 73.5/95.0 gpu 70.2/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 216 t=433s tag=
+[thermal] n=4924 cpu0-2 71.6/95.5 cpu3-6 81.7/97.4 cpu7 73.5/100.5 cpuss 73.9/95.0 gpu 70.2/83.2 modem 68.8/78.8 other 71.2/90.7 unnamed 69.6/80.8
+#slot 217 t=435s tag=
+[thermal] n=4947 cpu0-2 74.0/95.5 cpu3-6 74.7/97.4 cpu7 84.5/100.5 cpuss 75.5/95.0 gpu 71.4/83.2 modem 69.6/78.8 other 72.0/90.7 unnamed 70.4/80.8
+#slot 218 t=437s tag=
+[thermal] n=4969 cpu0-2 72.4/95.5 cpu3-6 73.9/97.4 cpu7 83.3/100.5 cpuss 73.9/95.0 gpu 70.6/83.2 modem 69.2/78.8 other 71.6/90.7 unnamed 70.0/80.8
+#slot 219 t=439s tag=
+[thermal] n=4992 cpu0-2 72.0/95.5 cpu3-6 81.7/97.4 cpu7 73.5/100.5 cpuss 73.5/95.0 gpu 70.6/83.2 modem 69.2/78.8 other 71.0/90.7 unnamed 69.6/80.8
+#slot 220 t=441s tag=
+[thermal] n=5015 cpu0-2 73.2/95.5 cpu3-6 83.7/97.4 cpu7 73.5/100.5 cpuss 73.5/95.0 gpu 70.6/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 69.6/80.8
+#slot 221 t=443s tag=
+[thermal] n=5037 cpu0-2 73.2/95.5 cpu3-6 83.3/97.4 cpu7 73.5/100.5 cpuss 73.5/95.0 gpu 69.8/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 69.6/80.8
+#slot 222 t=445s tag=
+[thermal] n=5060 cpu0-2 78.4/95.5 cpu3-6 88.4/97.4 cpu7 80.2/100.5 cpuss 78.6/95.0 gpu 71.8/83.2 modem 69.6/78.8 other 74.4/90.7 unnamed 70.4/80.8
+#slot 223 t=447s tag=
+[thermal] n=5083 cpu0-2 72.0/95.5 cpu3-6 73.5/97.4 cpu7 82.9/100.5 cpuss 73.5/95.0 gpu 70.2/83.2 modem 68.8/78.8 other 71.0/90.7 unnamed 69.2/80.8
+#slot 224 t=449s tag=
+[thermal] n=5106 cpu0-2 72.0/95.5 cpu3-6 81.7/97.4 cpu7 73.5/100.5 cpuss 73.1/95.0 gpu 70.2/83.2 modem 68.8/78.8 other 70.8/90.7 unnamed 69.6/80.8
+#slot 225 t=451s tag=
+[thermal] n=5128 cpu0-2 71.6/95.5 cpu3-6 81.7/97.4 cpu7 73.1/100.5 cpuss 73.5/95.0 gpu 69.8/83.2 modem 68.8/78.8 other 70.8/90.7 unnamed 69.6/80.8
+#slot 226 t=453s tag=
+[thermal] n=5151 cpu0-2 71.6/95.5 cpu3-6 82.9/97.4 cpu7 73.1/100.5 cpuss 73.1/95.0 gpu 69.8/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 227 t=455s tag=
+[thermal] n=5174 cpu0-2 72.0/95.5 cpu3-6 82.5/97.4 cpu7 75.9/100.5 cpuss 72.7/95.0 gpu 70.2/83.2 modem 69.2/78.8 other 70.8/90.7 unnamed 69.2/80.8
+#slot 228 t=457s tag=
+[thermal] n=5196 cpu0-2 72.0/95.5 cpu3-6 83.7/97.4 cpu7 73.5/100.5 cpuss 73.9/95.0 gpu 70.2/83.2 modem 68.8/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 229 t=459s tag=
+[thermal] n=5219 cpu0-2 71.2/95.5 cpu3-6 73.1/97.4 cpu7 82.5/100.5 cpuss 73.5/95.0 gpu 70.2/83.2 modem 68.8/78.8 other 70.8/90.7 unnamed 69.2/80.8
+#slot 230 t=461s tag=
+[thermal] n=5242 cpu0-2 72.0/95.5 cpu3-6 81.3/97.4 cpu7 73.1/100.5 cpuss 73.1/95.0 gpu 69.8/83.2 modem 68.8/78.8 other 70.4/90.7 unnamed 69.2/80.8
+#slot 231 t=463s tag=
+[thermal] n=5265 cpu0-2 71.6/95.5 cpu3-6 72.7/97.4 cpu7 82.5/100.5 cpuss 72.7/95.0 gpu 69.8/83.2 modem 68.8/78.8 other 70.6/90.7 unnamed 69.2/80.8
+#slot 232 t=465s tag=
+[thermal] n=5287 cpu0-2 72.0/95.5 cpu3-6 81.7/97.4 cpu7 72.7/100.5 cpuss 73.1/95.0 gpu 69.8/83.2 modem 68.8/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 233 t=467s tag=
+[thermal] n=5311 cpu0-2 73.2/95.5 cpu3-6 82.5/97.4 cpu7 83.3/100.5 cpuss 75.5/95.0 gpu 70.6/83.2 modem 68.8/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 234 t=469s tag=
+[thermal] n=5334 cpu0-2 71.6/95.5 cpu3-6 82.9/97.4 cpu7 73.1/100.5 cpuss 73.1/95.0 gpu 69.8/83.2 modem 68.8/78.8 other 70.8/90.7 unnamed 69.2/80.8
+#slot 235 t=471s tag=
+[thermal] n=5356 cpu0-2 71.6/95.5 cpu3-6 82.5/97.4 cpu7 72.7/100.5 cpuss 72.7/95.0 gpu 69.8/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 236 t=473s tag=
+[thermal] n=5379 cpu0-2 71.2/95.5 cpu3-6 72.7/97.4 cpu7 81.7/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 237 t=475s tag=
+[thermal] n=5402 cpu0-2 72.8/95.5 cpu3-6 82.9/97.4 cpu7 72.7/100.5 cpuss 72.7/95.0 gpu 69.8/83.2 modem 68.8/78.8 other 70.8/90.7 unnamed 68.8/80.8
+#slot 238 t=477s tag=
+[thermal] n=5424 cpu0-2 72.0/95.5 cpu3-6 73.5/97.4 cpu7 82.9/100.5 cpuss 73.1/95.0 gpu 69.4/83.2 modem 68.8/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 239 t=479s tag=
+[thermal] n=5447 cpu0-2 71.2/95.5 cpu3-6 81.3/97.4 cpu7 72.7/100.5 cpuss 73.1/95.0 gpu 69.4/83.2 modem 68.8/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 240 t=481s tag=
+[thermal] n=5470 cpu0-2 72.8/95.5 cpu3-6 82.9/97.4 cpu7 72.7/100.5 cpuss 72.7/95.0 gpu 69.0/83.2 modem 68.8/78.8 other 70.0/90.7 unnamed 69.2/80.8
+#slot 241 t=483s tag=
+[thermal] n=5493 cpu0-2 71.6/95.5 cpu3-6 82.1/97.4 cpu7 72.7/100.5 cpuss 72.7/95.0 gpu 69.0/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 242 t=485s tag=
+[thermal] n=5515 cpu0-2 75.2/95.5 cpu3-6 74.3/97.4 cpu7 82.9/100.5 cpuss 74.3/95.0 gpu 70.2/83.2 modem 69.2/78.8 other 71.2/90.7 unnamed 69.2/80.8
+#slot 243 t=487s tag=
+[thermal] n=5538 cpu0-2 74.8/95.5 cpu3-6 84.5/97.4 cpu7 75.1/100.5 cpuss 74.7/95.0 gpu 70.2/83.2 modem 69.2/78.8 other 72.0/90.7 unnamed 69.6/80.8
+#slot 244 t=489s tag=
+[thermal] n=5561 cpu0-2 71.6/95.5 cpu3-6 82.5/97.4 cpu7 73.1/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.8/78.8 other 70.4/90.7 unnamed 69.2/80.8
+#slot 245 t=491s tag=
+[thermal] n=5583 cpu0-2 71.2/95.5 cpu3-6 82.5/97.4 cpu7 73.1/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 69.2/80.8
+#slot 246 t=493s tag=
+[thermal] n=5606 cpu0-2 71.2/95.5 cpu3-6 81.7/97.4 cpu7 72.7/100.5 cpuss 72.3/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.8/90.7 unnamed 69.2/80.8
+#slot 247 t=495s tag=
+[thermal] n=5629 cpu0-2 72.8/95.5 cpu3-6 83.7/97.4 cpu7 73.1/100.5 cpuss 72.7/95.0 gpu 69.0/83.2 modem 68.4/78.8 other 70.0/90.7 unnamed 68.4/80.8
+#slot 248 t=497s tag=
+[thermal] n=5651 cpu0-2 75.2/95.5 cpu3-6 80.2/97.4 cpu7 86.4/100.5 cpuss 77.0/95.0 gpu 71.0/83.2 modem 68.8/78.8 other 72.8/90.7 unnamed 69.6/80.8
+#slot 249 t=499s tag=
+[thermal] n=5674 cpu0-2 71.2/95.5 cpu3-6 81.3/97.4 cpu7 73.1/100.5 cpuss 73.1/95.0 gpu 69.8/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 250 t=501s tag=
+[thermal] n=5697 cpu0-2 71.2/95.5 cpu3-6 81.0/97.4 cpu7 72.7/100.5 cpuss 73.1/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.4/80.8
+#slot 251 t=503s tag=
+[thermal] n=5720 cpu0-2 70.8/95.5 cpu3-6 81.3/97.4 cpu7 72.7/100.5 cpuss 72.7/95.0 gpu 69.0/83.2 modem 68.4/78.8 other 70.0/90.7 unnamed 68.4/80.8
+#slot 252 t=505s tag=
+[thermal] n=5742 cpu0-2 72.0/95.5 cpu3-6 82.9/97.4 cpu7 73.1/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.8/80.8
+#slot 253 t=507s tag=
+[thermal] n=5765 cpu0-2 72.8/95.5 cpu3-6 83.3/97.4 cpu7 73.9/100.5 cpuss 73.9/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.0/90.7 unnamed 68.8/80.8
+#slot 254 t=509s tag=
+[thermal] n=5788 cpu0-2 72.8/95.5 cpu3-6 82.5/97.4 cpu7 72.7/100.5 cpuss 73.1/95.0 gpu 69.8/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 69.2/80.8
+#slot 255 t=511s tag=
+[thermal] n=5810 cpu0-2 71.2/95.5 cpu3-6 81.0/97.4 cpu7 72.3/100.5 cpuss 72.3/95.0 gpu 69.4/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.4/80.8
+#slot 256 t=513s tag=
+[thermal] n=5833 cpu0-2 70.8/95.5 cpu3-6 80.6/97.4 cpu7 72.7/100.5 cpuss 72.0/95.0 gpu 69.0/83.2 modem 68.4/78.8 other 69.8/90.7 unnamed 68.4/80.8
+#slot 257 t=515s tag=
+[thermal] n=5856 cpu0-2 72.0/95.5 cpu3-6 82.5/97.4 cpu7 72.0/100.5 cpuss 72.3/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 69.6/90.7 unnamed 68.4/80.8
+#slot 258 t=517s tag=
+[thermal] n=5878 cpu0-2 71.2/95.5 cpu3-6 80.6/97.4 cpu7 72.0/100.5 cpuss 72.3/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.0/90.7 unnamed 68.4/80.8
+#slot 259 t=519s tag=
+[thermal] n=5901 cpu0-2 73.2/95.5 cpu3-6 83.3/97.4 cpu7 74.3/100.5 cpuss 73.5/95.0 gpu 69.8/83.2 modem 68.4/78.8 other 70.8/90.7 unnamed 68.4/80.8
+#slot 260 t=521s tag=
+[thermal] n=5924 cpu0-2 72.4/95.5 cpu3-6 82.5/97.4 cpu7 72.3/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.0/78.8 other 70.4/90.7 unnamed 68.8/80.8
+#slot 261 t=523s tag=
+[thermal] n=5947 cpu0-2 72.0/95.5 cpu3-6 82.9/97.4 cpu7 72.3/100.5 cpuss 72.3/95.0 gpu 69.4/83.2 modem 68.0/78.8 other 70.4/90.7 unnamed 68.4/80.8
+#slot 262 t=525s tag=
+[thermal] n=5969 cpu0-2 70.8/95.5 cpu3-6 82.1/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 69.4/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.8/80.8
+#slot 263 t=527s tag=
+[thermal] n=5992 cpu0-2 70.8/95.5 cpu3-6 82.1/97.4 cpu7 72.3/100.5 cpuss 71.6/95.0 gpu 68.6/83.2 modem 68.0/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 264 t=529s tag=
+[thermal] n=6015 cpu0-2 70.4/95.5 cpu3-6 82.5/97.4 cpu7 73.1/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 68.4/80.8
+#slot 265 t=531s tag=
+[thermal] n=6037 cpu0-2 72.4/95.5 cpu3-6 82.5/97.4 cpu7 72.7/100.5 cpuss 72.3/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.8/80.8
+#slot 266 t=533s tag=
+[thermal] n=6060 cpu0-2 72.0/95.5 cpu3-6 82.5/97.4 cpu7 72.3/100.5 cpuss 72.0/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 69.6/90.7 unnamed 68.4/80.8
+#slot 267 t=535s tag=
+[thermal] n=6083 cpu0-2 70.4/95.5 cpu3-6 80.2/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 69.4/90.7 unnamed 68.4/80.8
+#slot 268 t=537s tag=
+[thermal] n=6106 cpu0-2 71.6/95.5 cpu3-6 82.9/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 68.0/78.8 other 69.2/90.7 unnamed 68.8/80.8
+#slot 269 t=539s tag=
+[thermal] n=6128 cpu0-2 71.6/95.5 cpu3-6 73.1/97.4 cpu7 82.5/100.5 cpuss 72.7/95.0 gpu 69.4/83.2 modem 68.4/78.8 other 70.4/90.7 unnamed 69.2/80.8
+#slot 270 t=541s tag=
+[thermal] n=6151 cpu0-2 72.4/95.5 cpu3-6 82.1/97.4 cpu7 72.3/100.5 cpuss 72.3/95.0 gpu 68.6/83.2 modem 68.4/78.8 other 70.0/90.7 unnamed 68.0/80.8
+#slot 271 t=543s tag=
+[thermal] n=6174 cpu0-2 72.0/95.5 cpu3-6 82.5/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 272 t=545s tag=
+[thermal] n=6196 cpu0-2 70.4/95.5 cpu3-6 72.0/97.4 cpu7 81.3/100.5 cpuss 72.0/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 69.4/90.7 unnamed 68.0/80.8
+#slot 273 t=547s tag=
+[thermal] n=6219 cpu0-2 70.4/95.5 cpu3-6 72.0/97.4 cpu7 81.7/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 274 t=549s tag=
+[thermal] n=6242 cpu0-2 72.4/95.5 cpu3-6 82.1/97.4 cpu7 74.3/100.5 cpuss 73.9/95.0 gpu 69.8/83.2 modem 68.4/78.8 other 70.8/90.7 unnamed 69.2/80.8
+#slot 275 t=551s tag=
+[thermal] n=6264 cpu0-2 71.6/95.5 cpu3-6 82.9/97.4 cpu7 72.3/100.5 cpuss 72.3/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.4/80.8
+#slot 276 t=553s tag=
+[thermal] n=6287 cpu0-2 70.0/95.5 cpu3-6 72.3/97.4 cpu7 82.1/100.5 cpuss 72.3/95.0 gpu 69.0/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 277 t=555s tag=
+[thermal] n=6310 cpu0-2 71.6/95.5 cpu3-6 82.5/97.4 cpu7 72.0/100.5 cpuss 71.6/95.0 gpu 68.6/83.2 modem 68.0/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 278 t=557s tag=
+[thermal] n=6333 cpu0-2 70.4/95.5 cpu3-6 79.8/97.4 cpu7 72.3/100.5 cpuss 72.0/95.0 gpu 68.2/83.2 modem 67.3/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 279 t=559s tag=
+[thermal] n=6355 cpu0-2 78.4/95.5 cpu3-6 88.8/97.4 cpu7 79.4/100.5 cpuss 78.2/95.0 gpu 71.4/83.2 modem 68.0/78.8 other 74.8/90.7 unnamed 68.4/80.8
+#slot 280 t=561s tag=
+[thermal] n=6378 cpu0-2 72.0/95.5 cpu3-6 82.5/97.4 cpu7 72.3/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.0/80.8
+#slot 281 t=563s tag=
+[thermal] n=6401 cpu0-2 71.2/95.5 cpu3-6 72.7/97.4 cpu7 82.1/100.5 cpuss 72.3/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 282 t=565s tag=
+[thermal] n=6423 cpu0-2 70.0/95.5 cpu3-6 81.0/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.0/80.8
+#slot 283 t=567s tag=
+[thermal] n=6446 cpu0-2 70.0/95.5 cpu3-6 79.8/97.4 cpu7 71.6/100.5 cpuss 71.2/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.2/90.7 unnamed 67.7/80.8
+#slot 284 t=569s tag=
+[thermal] n=6469 cpu0-2 70.0/95.5 cpu3-6 80.2/97.4 cpu7 72.0/100.5 cpuss 71.2/95.0 gpu 69.0/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 285 t=571s tag=
+[thermal] n=6492 cpu0-2 72.0/95.5 cpu3-6 82.1/97.4 cpu7 72.3/100.5 cpuss 72.3/95.0 gpu 69.0/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.4/80.8
+#slot 286 t=573s tag=
+[thermal] n=6514 cpu0-2 70.0/95.5 cpu3-6 79.8/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 68.0/78.8 other 69.2/90.7 unnamed 68.4/80.8
+#slot 287 t=575s tag=
+[thermal] n=6537 cpu0-2 70.0/95.5 cpu3-6 80.2/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 68.2/83.2 modem 68.0/78.8 other 69.2/90.7 unnamed 68.0/80.8
+#slot 288 t=577s tag=
+[thermal] n=6560 cpu0-2 71.6/95.5 cpu3-6 82.1/97.4 cpu7 72.0/100.5 cpuss 71.6/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.2/90.7 unnamed 68.0/80.8
+#slot 289 t=579s tag=
+[thermal] n=6582 cpu0-2 70.0/95.5 cpu3-6 80.2/97.4 cpu7 72.0/100.5 cpuss 71.6/95.0 gpu 68.2/83.2 modem 67.7/78.8 other 69.2/90.7 unnamed 68.4/80.8
+#slot 290 t=581s tag=
+[thermal] n=6605 cpu0-2 73.2/95.5 cpu3-6 83.7/97.4 cpu7 74.3/100.5 cpuss 73.5/95.0 gpu 69.4/83.2 modem 68.0/78.8 other 70.4/90.7 unnamed 68.4/80.8
+#slot 291 t=583s tag=
+[thermal] n=6628 cpu0-2 70.0/95.5 cpu3-6 80.6/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.2/90.7 unnamed 68.0/80.8
+#slot 292 t=585s tag=
+[thermal] n=6650 cpu0-2 70.4/95.5 cpu3-6 80.2/97.4 cpu7 71.6/100.5 cpuss 71.6/95.0 gpu 68.2/83.2 modem 67.3/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 293 t=587s tag=
+[thermal] n=6673 cpu0-2 70.4/95.5 cpu3-6 71.6/97.4 cpu7 81.0/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.2/90.7 unnamed 67.7/80.8
+#slot 294 t=589s tag=
+[thermal] n=6696 cpu0-2 71.6/95.5 cpu3-6 82.1/97.4 cpu7 71.6/100.5 cpuss 71.6/95.0 gpu 68.2/83.2 modem 67.7/78.8 other 68.8/90.7 unnamed 67.7/80.8
+#slot 295 t=591s tag=
+[thermal] n=6719 cpu0-2 70.8/95.5 cpu3-6 72.0/97.4 cpu7 81.7/100.5 cpuss 72.3/95.0 gpu 69.0/83.2 modem 68.0/78.8 other 70.0/90.7 unnamed 68.4/80.8
+#slot 296 t=593s tag=
+[thermal] n=6741 cpu0-2 70.0/95.5 cpu3-6 79.8/97.4 cpu7 72.3/100.5 cpuss 71.6/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.0/80.8
+#slot 297 t=595s tag=
+[thermal] n=6764 cpu0-2 70.4/95.5 cpu3-6 80.6/97.4 cpu7 72.0/100.5 cpuss 72.0/95.0 gpu 68.6/83.2 modem 67.7/78.8 other 69.6/90.7 unnamed 68.0/80.8

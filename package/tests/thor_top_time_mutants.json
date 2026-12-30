@@ -1,0 +1,417 @@
+[
+ [
+  "g:NativeLegacyTop.h",
+  "(uint64_t)4 << ((ctr >> 16) & 15u)",
+  "(uint64_t)4 << (ctr & 15u)"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "line != NLT_LINE || ",
+  "line == 0 || "
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "!n || n > NLT_PARTS ||",
+  "!n ||"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "mapped > 0xffffffffu || ",
+  ""
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "va > UINT64_MAX - mapped - NLT_LINE || ",
+  ""
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "stride * (height - 1u) + (uint64_t)width * 4u > mapped",
+  "stride * (height - 1u) > mapped"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "stride < (uint64_t)width * 4u || ",
+  ""
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "if (!va || !width || !height || ",
+  "if (!width || !height || "
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "const uint64_t rows = stride * height,",
+  "const uint64_t rows = stride * (height - 1u),"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "(rows < mapped ? rows : mapped)",
+  "rows"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "(rows < mapped ? rows : mapped)",
+  "(mapped + 0u * rows)"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "lo = va & ~(uint64_t)(NLT_LINE - 1u)",
+  "lo = va"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "hi = (end + NLT_LINE - 1u) &",
+  "hi = end &"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "k == n ? hi : (lo",
+  "k == n ? hi - 64u : (lo"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "* k / n) & ~(uint64_t)4095u",
+  "* k / n) & ~(uint64_t)31u"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "* k / n) &",
+  "/ n) &"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "out[count].bytes = cut - at;",
+  "out[count].bytes = cut - at - 64u;"
+ ],
+ [
+  "g:NativeLegacyTop.h",
+  "++count; at = cut;",
+  "++count; at = cut + 64u;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(rotStatsMode()<4 || !n",
+  "if(rotStatsMode()>9 || !n"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "n>NLR_ROT_SLOTS || !rotCanBlock())return false;\n    rotWorkersNeed",
+  "n>NLR_ROT_SLOTS)return false;\n    rotWorkersNeed"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "    rotWorkersNeed(NLR_ROT_SLOTS);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "    rotWorkersNeed(NLR_ROT_SLOTS);\n    for(unsigned k=0;k<n;++k)if(!__atomic_load_n(&gRot.ready[k],__ATOMIC_ACQUIRE))return false;\n",
+  "    rotWorkersNeed(NLR_ROT_SLOTS);\n"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        if(gRot.made>>k&1u)continue;\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "gRot.made|=1u<<k;",
+  "gRot.made|=1u;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "{if(!gRot.made)rotWorkersNeed((mode==5 || mode==6)?(unsigned)NLR_ROT_SLOTS:1u);}",
+  "{(void)mode;if(!gRot.made)rotWorkersNeed(NLR_ROT_SLOTS);}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!__atomic_compare_exchange_n(&gRot.busy,&idle,1u,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))return false;\n    gRot.generation",
+  "(void)idle;\n    gRot.generation"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "job->flushAt=span[k].at;",
+  "job->flushAt=span[0].at;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "job->flushBytes=span[k].bytes;",
+  "job->flushBytes=span[k].bytes-64;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "    handoff.n=n;handoff.generation",
+  "    handoff.n=n-1;handoff.generation"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "    native_legacy_rot_handoff_run(&handoff,&back,&late,&watchdog);\n    for(unsigned k=0;k<n;++k)ticks[k]=gRot.job[k].ended-gRot.job[k].started;",
+  "    for(unsigned k=0;k<n;++k){native_legacy_rot_band_post(handoff.state[k],handoff.generation);rotWake(&context,k);}\n    for(unsigned k=0;k<n;++k)ticks[k]=0;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "    __atomic_store_n(&gRot.busy,0u,__ATOMIC_RELEASE);\n    volatile",
+  "    volatile"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "w[NLR_ROT_WG+3]=w[NLR_ROT_WG+3]+back;w[NLR_ROT_WG+4]=w[NLR_ROT_WG+4]+late;w[NLR_ROT_WG+5]=w[NLR_ROT_WG+5]+watchdog;}\n    return true;",
+  "}\n    return true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        flush_dcache64((addr64_t)j->flushAt,(unsigned)j->flushBytes,false);   // ends",
+  "        // ends"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "j->ok=1;j->rotated=j->ended=rotTicks();j->coreEnd=rotCore();return;",
+  "j->ok=1;j->rotated=j->ended=rotTicks();j->coreEnd=rotCore();"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "mode==NLT_FL_SPLIT?NLT_PARTS:1u,span):0",
+  "1u,span):0"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "plain?nlt_flush_plan(",
+  "(plain || true)?nlt_flush_plan("
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "            flush_dcache64((addr64_t)va,(unsigned)mapped,false);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topFlushed(NLT_FL_ALL,NLT_WHY_SHAPE,",
+  "topFlushed(NLT_FL_ALL,0,"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(mode==NLT_FL_SPLIT && rotFlushSpans(span,n,part))",
+  "if(rotFlushSpans(span,n,part))"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(mode==NLT_FL_SPLIT && rotFlushSpans(span,n,part)){topFlushed(NLT_FL_SPLIT,0,rotTicks()-from,part);return;}",
+  "if(mode==NLT_FL_SPLIT){(void)rotFlushSpans(span,n,part);topFlushed(NLT_FL_SPLIT,0,rotTicks()-from,part);return;}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        for(unsigned i=0;i<n;++i)flush_dcache64((addr64_t)span[i].at",
+  "        for(unsigned i=0;i<1;++i)flush_dcache64((addr64_t)span[i].at"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "mode==NLT_FL_SPLIT?NLT_WHY_WORKER:0u",
+  "0u"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "part?part[1]:0,part?part[2]:0}",
+  "part?part[2]:0,part?part[1]:0}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(topTimed==request && !topT[NLT_T_RETIRE] && topT[NLT_T_ARRIVE]==at)return;",
+  "if(topTimed==request && !topT[NLT_T_RETIRE])return;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(topTimed==request && !topT[NLT_T_RETIRE] && topT[NLT_T_ARRIVE]==at)return;",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(topT[NLT_T_GPUEND] && at){topT[NLT_T_NEXT]=at;",
+  "if(at){topT[NLT_T_NEXT]=at;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topT[NLT_T_NEXT]=at;topObserved",
+  "topT[NLT_T_NEXT]=rotTicks();topObserved"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "            else topObserved(NLT_EV_TIME,0,0);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topTimed=at?request:nullptr;",
+  "topTimed=request;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topT[NLT_T_QUEUE]=topRetired>at?topRetired:at;",
+  "topT[NLT_T_QUEUE]=at;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(topTimed && !(stamp==NLT_T_READY && topT[stamp]))",
+  "if(topTimed)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topT[stamp]=at?at:rotTicks();",
+  "topT[stamp]=(void(at),rotTicks());"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topMark(NLT_T_RETIRE);topRetired=topT[NLT_T_RETIRE];",
+  "topMark(NLT_T_RETIRE);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "{topTimed=nullptr;topRetired=rotTicks();",
+  "{topRetired=rotTicks();"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "&topArrivals[(n-i)&7u]",
+  "&topArrivals[(n+i-1u)&7u]"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "ticks % hz * 1000000u / hz : 0",
+  "0 : 0"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    if (want == thor_tt_get(&r->reset_done)) return;\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    for (auto &row : r->hist) for (auto &v : row) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    for (auto &v : r->ticks) thor_tt_put(&v, uint64_t{0});\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    for (auto &v : r->c) thor_tt_put(&v, 0u);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    thor_tt_put(&r->reset_done, want);\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    if (!t) {thor_tt_inc(&r->c[TTT_SKIP]); return;}\n",
+  "    if (!t) return;\n"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "bool ok = hz && t[0] &&",
+  "bool ok = t[0] &&"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "bool ok = hz && t[0] &&",
+  "bool ok = hz &&"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "ok = ok && t[i] >= t[i - 1u];",
+  "ok = ok && t[i];"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  ">= THOR_TT_LIMIT_US)",
+  "> THOR_TT_LIMIT_US)"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "thor_tt_inc(&r->c[TTT_IDLE]); return;",
+  "thor_tt_inc(&r->c[TTT_IDLE]);"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "if (t[THOR_TT_RETIRE] > next)",
+  "if (t[THOR_TT_RETIRE] < next)"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "(t[i] < next ? t[i] : next)",
+  "t[i]"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "i < THOR_TT_SEGS && t[i + 1u] < next ? t[i + 1u] : next",
+  "i < THOR_TT_SEGS ? t[i + 1u] : next"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "thor_tt_us(b - a, hz) / 100u]",
+  "thor_tt_us(b - a, hz) / 101u]"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "if (c[1]) thor_tt_inc(&r->why[c[1] - 1u]);",
+  "if (c[1]) thor_tt_inc(&r->why[2u - c[1]]);"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "mode < 0 || mode >= static_cast<int>(THOR_TT_MODES)",
+  "mode < 0"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "mode < 0 || mode >= static_cast<int>(THOR_TT_MODES)",
+  "mode >= static_cast<int>(THOR_TT_MODES)"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "* pct + 99u) / 100u",
+  "* pct) / 100u"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "return (i + 1u) * 100u;",
+  "return i * 100u;"
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "    if (seq & 1u) return 0;\n",
+  ""
+ ],
+ [
+  "b:package/ThorTopTime.h",
+  "__atomic_load_n(&r->reset, __ATOMIC_ACQUIRE) == thor_tt_get(&r->reset_done)",
+  "true"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "TT3(0), TT3(1),",
+  "TT3(1), TT3(0),"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "TT3(9), TT3(10),",
+  "TT3(10), TT3(9),"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "    if (value != 1) return EINVAL;\n",
+  ""
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "thor_tt_mode_set(&state->time, mode) ? 0 : EINVAL",
+  "thor_tt_mode_set(&state->time, mode) ? 0 : 0"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  " thor_tt_event(&state->time, event, a, b);",
+  ""
+ ]
+]

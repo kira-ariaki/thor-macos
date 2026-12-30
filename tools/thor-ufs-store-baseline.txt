@@ -1,0 +1,22 @@
+# T54 build (board a6cc2d6, ShengUfs 57f031c + 0001-0003): device stores (function, field, offset, count) in NativeUfs.late.o, from
+# tools/thor-ufs-no-write.py --emit-baseline. thor-ufs-no-write O4 allows no (field, offset) outside this set.
+# NativeUfs.late.o: 15806 instructions in 166 functions, 2877 relocated addresses
+BASE _native_ufs_dme_get hc 0x90 1
+BASE _native_ufs_dme_get hc 0x94 1
+BASE _native_ufs_dme_get hc 0x98 1
+BASE _native_ufs_dme_get hc 0x9c 1
+BASE _native_ufs_dme_get hc 0x20 2
+BASE hostBringUp cb 0x8 1
+BASE hostBringUp hc 0x90 1
+BASE hostBringUp hc 0x94 1
+BASE hostBringUp hc 0x98 1
+BASE hostBringUp hc 0x9c 1
+BASE hostBringUp hc 0x20 3
+BASE hostBringUp hc 0x24 1
+BASE hostBringUp hc 0x50 1
+BASE hostBringUp hc 0x54 1
+BASE hostBringUp hc 0x60 2
+BASE hostEnableInterrupt hc 0x24 2
+BASE hostInterrupt hc 0x20 1
+BASE hostIssue hc 0x20 1
+BASE hostIssue hc 0x58 1

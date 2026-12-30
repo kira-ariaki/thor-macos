@@ -1,0 +1,312 @@
+[
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(turnPhase==NLT_P_IDLE)return false;\n        TurnFrame next;",
+  "if(turnPhase!=NLT_P_FLIGHT)return false;\n        TurnFrame next;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(turnPhase==NLT_P_FLIGHT || (turnPhase==NLT_P_DRAIN && nowUs()-turnSince<NLT_GPU_HOLD_US))return true;",
+  "if(turnPhase==NLT_P_FLIGHT)return true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(turnPhase==NLT_P_FLIGHT || (turnPhase==NLT_P_DRAIN && nowUs()-turnSince<NLT_GPU_HOLD_US))return true;",
+  "if(turnPhase==NLT_P_FLIGHT || turnPhase==NLT_P_DRAIN)return true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(known){keepTurn(next);turnFenced=false;}",
+  "if(known)keepTurn(next);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(known){keepTurn(next);turnFenced=false;}",
+  "turnFenced=false;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(turnPhase==NLT_P_FLIGHT && known && next.memory && next.memory==turnFrame.memory)gpuObserved(NLT_G_REUSE);",
+  "if(turnPhase==NLT_P_FLIGHT && known && next.memory)gpuObserved(NLT_G_REUSE);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "            turnSeen=request;\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        gpuObserved(NLT_G_UNSEEN);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(on!=1 || !turnTimer)return false;",
+  "if(!turnTimer)return false;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!full)why=NLT_G_SCALED;",
+  "if(!full)why=0;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "else if(half)why=NLT_G_HALF;",
+  "else if(half)why=0;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "else if(!e || !e->done || e->tmo || e->unk)why=NLT_G_FENCE;",
+  "else if(!e || !e->done || e->unk)why=NLT_G_FENCE;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "else if(!e || !e->done || e->tmo || e->unk)why=NLT_G_FENCE;",
+  "else if(!e || !e->done || e->tmo)why=NLT_G_FENCE;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "else if(!e || !e->done || e->tmo || e->unk)why=NLT_G_FENCE;",
+  "else if(e && (e->tmo || e->unk))why=NLT_G_FENCE;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "else if(stride&3)why=NLT_G_SHAPE;",
+  ";"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "turn==1?NGP_BGRX8888_TURN1:NGP_BGRX8888_TURN3",
+  "turn!=1?NGP_BGRX8888_TURN1:NGP_BGRX8888_TURN3"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "turnTimer->setTimeoutUS(NLT_GPU_TAKE_US);",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "turnTimer->setTimeoutUS(NLT_GPU_TAKE_US);",
+  "turnTimer->setTimeoutUS(NLT_GPU_TAKE_US/2);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(why){gpuObserved(why);return false;}",
+  "if(why)return false;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "transferred=true;finishTransfer(request,true,mach_absolute_time());\n        topTimeEnd();\n        return true;",
+  "transferred=true;finishTransfer(request,true,mach_absolute_time());\n        return true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(turnPhase==NLT_P_DRAIN)return true;",
+  "if(turnPhase==NLT_P_DRAIN){endTurn();return true;}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(status)drainTurn(NLT_G_FAIL);",
+  "if(status && !us)drainTurn(NLT_G_FAIL);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "else if(turnPhase==NLT_P_HELD)drainTurn(NLT_G_LATE);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "topObserved(NLT_EV_COPY,0,0);endTurn();\n        }\n        return true;",
+  "topObserved(NLT_EV_COPY,0,0);dropTurn();\n        }\n        return true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "void endTurn() {topTimeCopied(rotTicks());dropTurn();",
+  "void endTurn() {dropTurn();"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "turnPhase=NLT_P_DRAIN;turnFenced=false;",
+  "turnPhase=NLT_P_DRAIN;turnFenced=true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(q==NLS_FQ_BUSY || (q==NLS_FQ_KNOWN",
+  "if((q==NLS_FQ_KNOWN"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(q==NLS_FQ_BUSY || (q==NLS_FQ_KNOWN && left && left<0x80000000u))",
+  "if(q==NLS_FQ_BUSY || (left && q==99u))"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(q==NLS_FQ_BUSY || (q==NLS_FQ_KNOWN && left && left<0x80000000u))",
+  "if(q!=NLS_FQ_KNOWN || (left && left<0x80000000u))"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "const bool painted=paintTurn();",
+  "const bool painted=true;"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(now==NGP_RECLAIM_WITHDRAWN){drainTurn(NLT_G_UNTAKEN);return;}\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(now==NGP_RECLAIM_DEAD){drainTurn(NLT_G_DEAD);return;}\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(now==NGP_RECLAIM_DEAD){drainTurn(NLT_G_DEAD);return;}",
+  "if(now==NGP_RECLAIM_DEAD){gpuObserved(NLT_G_DEAD);paintTurn();gpuObserved(NLT_G_PAINTED);endTurn();return;}"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "        turnTimer->setTimeoutUS(NLT_GPU_LOOK_US);\n",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "turnPhase=NLT_P_HELD;gpuObserved(NLT_G_HELD,nowUs()-turnFrom);kickSwapQueue();",
+  "turnPhase=NLT_P_HELD;gpuObserved(NLT_G_HELD,nowUs()-turnFrom);"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "turnPhase==NLT_P_FLIGHT && nowUs()-turnFrom>=NLT_GPU_HOLD_US",
+  "turnPhase==NLT_P_FLIGHT && nowUs()-turnFrom>=2*NLT_GPU_HOLD_US"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(f.blank)ok=native_legacy_fill_pixels(",
+  "if(f.blank)ok=true;else if(false)ok=native_legacy_fill_pixels("
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!f.half && native_legacy_is_full_rect(f.src,width,height) && native_legacy_is_full_rect(f.dst,width,height))",
+  "if(!f.half)"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "void keepTurn(const TurnFrame &next) {if(next.memory)next.memory->retain();",
+  "void keepTurn(const TurnFrame &next) {"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!bootMapping || !turn || PE_current_console(&video) ||",
+  "if(!bootMapping || !turn || (PE_current_console(&video),false) ||"
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(!a->display->turnDone(a->status,a->agoUs))a->display->finishGpuSwap(a->status);",
+  "(void)a->display->turnDone(a->status,a->agoUs);a->display->finishGpuSwap(a->status);"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "&& (!ngp_turn(format) || (gpuCaps&NGP_CAP_TURN));",
+  ";"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "if(ngp_turn(swap.format) && !taker){IOLockUnlock(gate);return kIOReturnTimeout;}",
+  ""
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "if(delivered && processId(pid)==id)return NGP_RECLAIM_TAKEN;",
+  "if(delivered && (processId(pid)==id || processId(pid)))return NGP_RECLAIM_TAKEN;"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "if(delivered && processId(pid)==id)return NGP_RECLAIM_TAKEN;",
+  "if(delivered && (processId(pid)==id || pid))return NGP_RECLAIM_TAKEN;"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "if(delivered && processId(pid)==id)return NGP_RECLAIM_TAKEN;",
+  "if(delivered && processId(pid)==id && !pid)return NGP_RECLAIM_TAKEN;"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "if(delivered){gpuClient=false;gpuCaps=0;}\n    IOLockUnlock(gate);\n    OSSafeReleaseNULL(done.map);done.memory->release();",
+  "IOLockUnlock(gate);\n    OSSafeReleaseNULL(done.map);"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "if(back){lost.memory->release();native_legacy_gpu_complete_at(lost.display,kIOReturnNoMemory,0);}",
+  "if(back)lost.memory->release();"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "const bool back=swap.offered && swap.sequence==sequence && ngp_turn(swap.format);",
+  "const bool back=false;"
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "timeoutMs=uint32_t(timeoutMs);",
+  ""
+ ],
+ [
+  "g:NativeGOPPresenter.cpp",
+  "proc_rele(p);return id;",
+  "return id;"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "if (on != 0 && on != 1) return 0;",
+  "if (on != 0 && on != 1) return 1;"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "if (on) __atomic_store_n(&r->strikes, 0u, __ATOMIC_RELAXED);",
+  ""
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "#define THOR_TG_STRIKES 3u",
+  "#define THOR_TG_STRIKES 4u"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "        __atomic_store_n(&r->strikes, 0u, __ATOMIC_RELAXED);\n    } else",
+  "    } else"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "a == THOR_TG_FAIL || a == THOR_TG_UNTAKEN",
+  "a == THOR_TG_UNTAKEN"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "a == THOR_TG_FAIL || a == THOR_TG_UNTAKEN ||",
+  "a == THOR_TG_FAIL ||"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "a == THOR_TG_DEAD || a == THOR_TG_HELD",
+  "a == THOR_TG_DEAD"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "thor_tg_add(&r->off, 1u);",
+  "thor_tg_add(&r->off, 0u);"
+ ],
+ [
+  "b:package/ThorTopGpu.h",
+  "copy = static_cast<uint32_t>(b >> 32)",
+  "copy = static_cast<uint32_t>(b)"
+ ],
+ [
+  "b:package/ThorTop.cpp",
+  "if (on == 1 && !native_gop_gpu_turn_state()) return ENXIO;",
+  ""
+ ],
+ [
+  "g:NativeLegacyDisplay.cpp",
+  "if(nowUs()-turnSince>=NLT_GPU_HOLD_US)kickSwapQueue();",
+  ""
+ ]
+]

@@ -1,0 +1,27 @@
+# AYN Thor: show the addon's bt-sbin over /usr/sbin with tbt level 3 only. After the OS profile's macos-addon-sbin.patch.
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9980,6 +9980,22 @@
+ 		printf("owner Data: addon %s over %s: %d\n", binds[i][0], binds[i][1], error);
+ 		if (error && !status) status = error;
+ 	}
++	/*
++	 * AYN Thor: the Bluetooth daemon and BlueTool are in bt-sbin and are shown only with tbt level 3 (BluetoothProbe.cpp), so
++	 * that every other boot runs the system's own daemon.
++	 */
++	uint32_t thor_bt = 0;
++	if (PE_parse_boot_argn("tbt", &thor_bt, sizeof(thor_bt)) && thor_bt % 10 == 3) {
++		vnode_t directory = NULLVP;
++		int error = vnode_lookup("/private/var/ngpu/bt-sbin", 0, &directory, vfs_context_current());
++		if (!error) {
++			const int is_directory = vnode_vtype(directory) == VDIR;
++			vnode_put(directory);
++			error = is_directory ? native_cryptex_os_bind(p, scratch, "/private/var/ngpu/bt-sbin", "/usr/sbin", MNT_UNION) : ENOTDIR;
++		}
++		printf("owner Data: Bluetooth daemon over /usr/sbin: %d\n", error);
++		if (error && !status) status = error;
++	}
+ 	native_owner_addon_sbin_status = status;
+ }
+ 

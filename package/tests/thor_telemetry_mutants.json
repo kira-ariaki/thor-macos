@@ -1,0 +1,118 @@
+[
+ [
+  "if (in->th.mc[i] != THERMAL_NONE) {",
+  "if (true) {"
+ ],
+ [
+  "in->th.stage != 2u || !fresh",
+  "in->th.stage != 2u"
+ ],
+ [
+  "if (l[2] && l[0]) THOR_TELE_DOM",
+  "THOR_TELE_DOM"
+ ],
+ [
+  "if (l[7] <= 1u) THOR_TELE_DOM",
+  "THOR_TELE_DOM"
+ ],
+ [
+  "w->gpu_n >= THOR_TELE_GPU_MIN",
+  "w->gpu_n > THOR_TELE_GPU_MIN - 2u"
+ ],
+ [
+  "if (opp >= 1u && opp <= 8u)",
+  "if (opp <= 8u)"
+ ],
+ [
+  "return stage == 0x87u || (stage >= 0x90u && stage <= 0x9fu);",
+  "return stage >= 0x87u;"
+ ],
+ [
+  "in->gpu.dcvs[0] && in->gpu.windows",
+  "in->gpu.dcvs[0]"
+ ],
+ [
+  " && !(in->fan.flags & flag_held)",
+  ""
+ ],
+ [
+  "(in->fan.flags & flag_tlmm) && in->fan.windows",
+  "(in->fan.flags & flag_tlmm)"
+ ],
+ [
+  "return (int32_t)((uint32_t)a - (uint32_t)b);",
+  "return (int32_t)((uint32_t)a + (uint32_t)b);"
+ ],
+ [
+  "if (bp >= 0) return;",
+  "if (false) return;"
+ ],
+ [
+  "hasUp && up > bp",
+  "hasUp"
+ ],
+ [
+  "(mv < 0) != (ma < 0)",
+  "(mv < 0) && (ma < 0)"
+ ],
+ [
+  "(k * 99u + 99u) / 100u - 1u",
+  "(k * 99u) / 100u"
+ ],
+ [
+  "b >= a ? b - a : 0u",
+  "b - a"
+ ],
+ [
+  "now_ms - w->at_ms <= 3u",
+  "now_ms - w->at_ms < 3u"
+ ],
+ [
+  "room < sizeof(thor_telemetry) ? -1 : 1",
+  "room + 1u < sizeof(thor_telemetry) ? -1 : 1"
+ ],
+ [
+  "memset(t, 0xff, sizeof *t);",
+  "memset(t, 0, sizeof *t);"
+ ],
+ [
+  "in->bat.stats[0] != 4",
+  "!in->bat.stats[0]"
+ ],
+ [
+  "|| !thor_tele_fresh_ok(f, now_ms, THOR_TELE_BATTERY_STALE_MS)) return;",
+  ") return;"
+ ],
+ [
+  "(a->idle_ok & b->idle_ok) >> c",
+  "(a->idle_ok) >> c"
+ ],
+ [
+  "(f->seen && count == f->last)",
+  "false"
+ ],
+ [
+  "uma = THOR_TELE_BAT(THOR_TB_USB_CURRENT) && c[7] >= 0",
+  "uma = THOR_TELE_BAT(THOR_TB_USB_CURRENT) != 0"
+ ],
+ [
+  "if (in->second.n) {",
+  "if (true) {"
+ ],
+ [
+  "if (in->perf.samples) {",
+  "if (true) {"
+ ],
+ [
+  "(k * 90u + 99u) / 100u - 1u",
+  "(k * 50u + 99u) / 100u - 1u"
+ ],
+ [
+  "in->fan.mode >= 2u && in->fan.tries",
+  "in->fan.tries"
+ ],
+ [
+  "(in->fan.flags & flag_gaveup) && !(in->fan.flags & flag_lpg)",
+  "(in->fan.flags & flag_gaveup)"
+ ]
+]

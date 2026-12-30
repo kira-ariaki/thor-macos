@@ -1,0 +1,161 @@
+diff --git a/NativeRamBlock.cpp b/NativeRamBlock.cpp
+index 1e6c5cf..c442236 100644
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -49,6 +49,7 @@ int native_ufs_store_write(uint64_t, uint32_t, const void *) __attribute__((weak
+ // Write without forced unit access (the device's write cache may hold it until native_ufs_store_sync). Present: write back.
+ int native_ufs_store_write_cached(uint64_t, uint32_t, const void *) __attribute__((weak_import));
+ int native_ufs_store_sync(void) __attribute__((weak_import));
++void native_ufs_store_stop(void) __attribute__((weak_import));
+ unsigned native_ufs_store_gpt_check(void) __attribute__((weak_import));
+ // Diagnostics. state: 0 off, 1 blank (read-only probe), 2 resumed, 3 fresh (Install and boot), 4 refused/failed, 5 degraded after an I/O
+ // error, 6 resumed read-only (probe), 7 kept: the store holds no Data of this seed and no reset was asked, so it is left untouched and
+@@ -102,6 +103,11 @@ class NativeRamBlock : public IOBlockStorageDevice {
+   // Direct mode (the store is open read-write): changed pages live in the store window only, never in RAM; reads of them go to the
+   // window. A failed store write stops all further writes (a page the system was told is written must be on the medium).
+   bool direct = false, directFailed = false;
++  void stopWrites() {
++    // Close the UFS issue gate before publishing failure to other writers.
++    native_ufs_store_stop();
++    __atomic_store_n(&directFailed, true, __ATOMIC_RELEASE);
++  }
+   // Write back (direct mode only, unless data-fua=1): page writes may stay in the device's write cache; the disk reports a
+   // write cache, and its synchronize (or the idle timer, kFlushSeconds after the first write since the last flush) makes the pages
+   // and then their bitmap blocks durable (PersistOverlay.h flush). A crash loses at most the writes since the last flush.
+@@ -131,12 +137,12 @@ class NativeRamBlock : public IOBlockStorageDevice {
+   // Makes the written pages and their bitmap blocks durable; a failure stops all further writes, as a failed store write does. Nothing
+   // written since the last flush: every page and bit is already durable, so no command is sent.
+   bool flushStore(bool timer) {
+-    if (!writeBack || !overlay.active) return true;
++    if (!direct || !overlay.active) return !__atomic_load_n(&directFailed, __ATOMIC_ACQUIRE);
+     IOLockLock(flushMutex);
+     IORWLockWrite(flushRw);   // waits for the writes in progress; their bits are set when they release it
+     bool ok = true;
+     if (__atomic_load_n(&directFailed, __ATOMIC_ACQUIRE)) ok = false;
+-    else if (unflushed) {
++    else if (writeBack && unflushed) {
+       const uint64_t t0 = mach_absolute_time();
+       StoreOps store; store.cached = true;
+       uint64_t blocks = 0;
+@@ -147,7 +153,7 @@ class NativeRamBlock : public IOBlockStorageDevice {
+       if (timer) __atomic_fetch_add(&native_data_timer_flushes, 1, __ATOMIC_RELAXED);
+       native_data_persist_present = overlay.present;
+       if (!ok) {
+-        __atomic_store_n(&directFailed, true, __ATOMIC_RELEASE);
++        stopWrites();
+         native_data_persist_state = 5;
+         __atomic_fetch_add(&native_data_persist_errors, 1, __ATOMIC_RELAXED);
+       } else {
+@@ -225,7 +231,10 @@ class NativeRamBlock : public IOBlockStorageDevice {
+     NativeRamBlock *disk; StoreOps &store;
+     bool operator()(uint64_t index, uint32_t count) {
+       IOLockLock(disk->bitLock);
+-      const bool ok = disk->overlay.commitRun(store, index, count);
++      const bool ok = !__atomic_load_n(&disk->directFailed, __ATOMIC_ACQUIRE) &&
++                      disk->overlay.commitRun(store, index, count);
++      // Never let another bitmap writer publish the failed in-memory bit.
++      if (!ok) disk->stopWrites();
+       IOLockUnlock(disk->bitLock);
+       return ok;
+     }
+@@ -247,7 +256,7 @@ public:
+     storeAttached = true;
+     unsigned mode = &native_ufs_store_mode ? native_ufs_store_mode() : 0;
+     if (mode && (sparse.pages || isBig) && &native_ufs_store_open && &native_ufs_store_read && &native_ufs_store_write &&
+-        &native_ufs_store_sync && &native_ufs_store_gpt_check) {
++        &native_ufs_store_sync && &native_ufs_store_gpt_check && (mode != 2 || &native_ufs_store_stop)) {
+       uint64_t pages = (isBig ? big.bytes : sparse.bytes) / 4096, first = 0;
+       const char *why = "";
+       native_data_persist_pages = pages;
+@@ -367,8 +376,8 @@ public:
+   IOReturn reportWriteProtection(bool *value) override { *value = false; return kIOReturnSuccess; }
+   IOReturn doSynchronizeCache() override {
+     if (!online) return kIOReturnNotReady;
+-    // Write through: every changed page is on the medium, with its bitmap bit, before its write completed (PersistOverlay.h).
+-    if (!writeBack) return kIOReturnSuccess;
++    // RamBlock #9: report latched failures for write-through too. Join active writers
++    // before sampling the latch; no extra device command on the FUA path.
+     // Write back: the pages written so far, then their bitmap blocks. Barrier and full requests are both served as a full flush.
+     return flushStore(false) ? kIOReturnSuccess : kIOReturnIOError;
+   }
+@@ -426,6 +435,18 @@ bool NativeRamBlock::start(IOService *provider)
+     seedIdentity(big,context,[](SHA256_CTX &c){SHA256_Init(&c);},[](SHA256_CTX &c,const void *p,size_t n){SHA256_Update(&c,p,n);},
+                  [](SHA256_CTX &c,uint8_t *out){SHA256_Final(out,&c);},seedHash);
+     memory=nullptr;
++    // S9U: without a persistent store (data-persist=0) nothing would ever take this disk's writes. Move the seed's pages into the
++    // array-backed disk, which keeps changed pages in RAM (up to kVolatileCap) and loses them at reboot.
++    if(!(&native_ufs_store_mode && native_ufs_store_mode())){
++      uint8_t **table=static_cast<uint8_t **>(IOMallocZero((logical/4096)*sizeof(uint8_t *)));
++      if(!table)return false;
++      for(uint64_t k=0;k<big.count;++k)table[big.index[k]]=big.page[k];
++      sparse.pages=table;sparse.bytes=logical;sparse.resident=big.resident;
++      IOFree(big.index,(big.capacity?big.capacity:1)*sizeof(uint64_t));
++      IOFree(big.page,(big.capacity?big.capacity:1)*sizeof(uint8_t *));
++      big={};isBig=false;
++      IOLog("NativeRamBlock: %llu MiB Data disk is volatile, changed pages stay in RAM\n",logical>>20);
++    }
+   }else{
+   if(sparse.pages){
+     static const uint8_t zero[4096]={};
+@@ -535,12 +556,14 @@ IOReturn NativeRamBlock::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 blo
+     IOLockUnlock(gate);return kIOReturnNotReady;
+   }
+   if(sparse.pages||isBig){
++    static constexpr uint64_t kVolatileCap=2ULL<<30;   // wired RAM a volatile disk may hold (the zone map ends at 3/8 of RAM and panics there); past it writes fail with no memory
+     struct Operations {
+       IOMemoryDescriptor *buffer;
+-      uint8_t *allocate(){return static_cast<uint8_t *>(IOMallocZero(4096));}
++      const RamSparseDisk *disk;
++      uint8_t *allocate(){return disk->resident>=kVolatileCap?nullptr:static_cast<uint8_t *>(IOMallocZero(4096));}
+       uint64_t read(uint64_t at,void *p,uint64_t n){return buffer->readBytes(at,p,n);}
+       uint64_t copy(uint64_t at,const void *p,uint64_t n){return buffer->writeBytes(at,p,n);}
+-    } ops={buffer};
++    } ops={buffer,&sparse};
+     bool write=buffer->getDirection()==kIODirectionOut;
+     {
+     actual=ramSparseIO(sparse,write,block*512,bytes,ops,noMemory);
+@@ -600,10 +623,16 @@ IOReturn NativeRamBlock::directReadWrite(IOMemoryDescriptor *buffer, uint64_t of
+   const bool write = buffer->getDirection() == kIODirectionOut;
+   const uint64_t first = offset / 4096, last = (offset + bytes - 1) / 4096;
+   *actual = 0;
+-  if (write && __atomic_load_n(&directFailed, __ATOMIC_ACQUIRE)) return kIOReturnIOError;
++  if (__atomic_load_n(&directFailed, __ATOMIC_ACQUIRE)) return kIOReturnIOError;
+   const uint64_t t0 = mach_absolute_time();
+   uint8_t *buf = takeStage();
+   if (write) { takeRange(first, last); IORWLockRead(flushRw); }
++  // Pool, range and flush waits may all outlive a failed write or flush.
++  if (__atomic_load_n(&directFailed, __ATOMIC_ACQUIRE)) {
++    if (write) { IORWLockUnlock(flushRw); giveRange(first, last); }
++    giveStage(buf);
++    return kIOReturnIOError;
++  }
+   *waited += mach_absolute_time() - t0;
+   StoreOps store; store.cached = writeBack;
+   BitCommit commit = {this, store};
+@@ -622,7 +651,7 @@ IOReturn NativeRamBlock::directReadWrite(IOMemoryDescriptor *buffer, uint64_t of
+                   : directDiskIO(sparse, overlay, store, buf, kStagePages, extra, extraCount, write, offset, bytes, bops, &storeError, commit);
+   for (unsigned k = 0; k < extraCount; ++k) giveStage(extra[k]);
+   if (storeError) {
+-    if (write) __atomic_store_n(&directFailed, true, __ATOMIC_RELEASE);
++    if (write) stopWrites();
+     native_data_persist_state = 5;
+     __atomic_fetch_add(&native_data_persist_errors, 1, __ATOMIC_RELAXED);
+   }
+diff --git a/Test/sparse.cpp b/Test/sparse.cpp
+index 1a05d00..29232ae 100644
+--- a/Test/sparse.cpp
++++ b/Test/sparse.cpp
+@@ -21,7 +21,12 @@ int main(){
+   if(which==0)bad[0]=0;
+   if(which==1)put32(bad,8,2);
+   if(which==2)put32(bad,12,16384);
+-  if(which==3)put64(bad,16,0x80001000);
++  if(which==3){ // SparseDisk.h allows logical disks up to 1 TiB, including S9U's 24 GiB.
++   for(uint64_t valid : {0x80001000ULL,24ULL<<30,1ULL<<40}){
++    put64(bad,16,valid);assert(ramPackedLayout(bad.data(),bad.size(),&logical)&&logical==valid);
++   }
++   put64(bad,16,(1ULL<<40)+4096);
++  }
+   if(which==4)put64(bad,24,65537);
+   if(which==5)put64(bad,32,1);
+   if(which==6)put64(bad,40,0);

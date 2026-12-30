@@ -1,0 +1,1189 @@
+#slot 0 t=0s tag=
+#slot 1 t=2s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=21 cpu0-2 65.7/68.4 cpu3-6 72.0/84.5 cpu7 63.7/67.3 cpuss 64.9/68.4 gpu 58.4/59.6 modem 57.7/58.1 other 61.7/62.1 unnamed 58.9/58.9
+#slot 2 t=4s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=42 cpu0-2 66.9/68.4 cpu3-6 72.7/84.5 cpu7 66.1/79.8 cpuss 65.7/68.8 gpu 59.2/61.5 modem 58.9/59.3 other 62.1/63.3 unnamed 59.7/60.1
+#slot 3 t=6s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=62 cpu0-2 74.0/78.0 cpu3-6 81.3/87.2 cpu7 77.8/86.4 cpuss 72.3/76.6 gpu 62.7/64.3 modem 60.1/60.1 other 68.0/69.2 unnamed 61.7/61.7
+#slot 4 t=8s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=84 cpu0-2 82.4/84.4 cpu3-6 93.1/94.6 cpu7 93.1/95.0 cpuss 84.1/84.9 gpu 70.6/70.6 modem 63.7/63.7 other 74.8/76.0 unnamed 65.3/65.7
+#slot 5 t=10s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=107 cpu0-2 82.8/85.6 cpu3-6 93.9/95.0 cpu7 95.0/95.4 cpuss 84.5/85.3 gpu 71.8/71.8 modem 64.5/64.9 other 75.6/76.8 unnamed 66.9/67.3
+#slot 6 t=12s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=130 cpu0-2 86.8/87.2 cpu3-6 92.3/96.6 cpu7 95.0/97.4 cpuss 86.8/86.8 gpu 73.0/73.0 modem 65.7/66.1 other 78.4/78.4 unnamed 68.0/68.0
+#slot 7 t=14s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=153 cpu0-2 84.8/87.2 cpu3-6 94.3/96.6 cpu7 94.6/97.4 cpuss 86.4/87.6 gpu 73.8/74.2 modem 66.5/66.9 other 77.2/79.6 unnamed 68.4/68.8
+#slot 8 t=16s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=175 cpu0-2 84.0/87.2 cpu3-6 94.3/96.6 cpu7 93.9/97.4 cpuss 86.0/87.6 gpu 74.2/74.6 modem 66.9/67.3 other 77.6/79.6 unnamed 69.2/69.6
+#slot 9 t=18s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=198 cpu0-2 87.6/87.6 cpu3-6 94.6/96.6 cpu7 95.0/97.4 cpuss 87.6/88.0 gpu 74.6/74.9 modem 67.7/68.0 other 80.0/80.0 unnamed 69.2/69.6
+#slot 10 t=20s tag=
+[thor fan] S mode=2 st=1 t=0 fl=0 duty=51/0 val=0 freq=0 per=0
+[thor fan] R n=0 rpm=0 min=0 max=0 edges=0 span=0 zero=0 polls=0
+[thermal] n=221 cpu0-2 86.4/88.4 cpu3-6 90.3/96.6 cpu7 92.7/97.8 cpuss 86.4/88.0 gpu 74.6/74.9 modem 68.4/68.4 other 80.8/80.8 unnamed 70.0/70.4
+#slot 11 t=22s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=1 rpm=943 min=943 max=943 edges=11 span=159029 zero=0 polls=1355
+[thermal] n=244 cpu0-2 88.0/88.4 cpu3-6 94.6/96.6 cpu7 95.0/97.8 cpuss 88.4/88.4 gpu 75.3/75.3 modem 68.4/68.4 other 80.8/81.2 unnamed 70.0/70.8
+#slot 12 t=24s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=2 rpm=2318 min=943 max=2318 edges=31 span=194076 zero=0 polls=1340
+[thermal] n=267 cpu0-2 88.0/88.8 cpu3-6 93.5/96.6 cpu7 93.9/97.8 cpuss 88.4/88.4 gpu 74.9/75.7 modem 68.4/68.8 other 81.2/81.6 unnamed 70.8/70.8
+#slot 13 t=26s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=3 rpm=2324 min=943 max=2324 edges=31 span=193604 zero=0 polls=1430
+[thermal] n=289 cpu0-2 85.2/88.8 cpu3-6 94.3/96.6 cpu7 94.3/97.8 cpuss 86.4/88.4 gpu 74.9/75.7 modem 68.4/68.8 other 78.0/81.6 unnamed 70.0/70.8
+#slot 14 t=28s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=4 rpm=2352 min=943 max=2352 edges=31 span=191311 zero=0 polls=1433
+[thermal] n=312 cpu0-2 82.8/88.8 cpu3-6 91.5/96.6 cpu7 96.2/97.8 cpuss 86.0/88.4 gpu 74.9/75.7 modem 68.8/69.2 other 79.6/81.6 unnamed 70.4/71.2
+#slot 15 t=30s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=5 rpm=2354 min=943 max=2354 edges=32 span=197496 zero=0 polls=1431
+[thermal] n=335 cpu0-2 86.0/88.8 cpu3-6 96.2/96.6 cpu7 95.4/97.8 cpuss 87.2/88.4 gpu 75.3/75.7 modem 69.2/69.2 other 78.4/81.6 unnamed 70.8/71.2
+#slot 16 t=32s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=6 rpm=2357 min=943 max=2357 edges=32 span=197254 zero=0 polls=1357
+[thermal] n=358 cpu0-2 87.2/88.8 cpu3-6 91.5/96.6 cpu7 95.0/97.8 cpuss 87.6/88.4 gpu 75.7/76.9 modem 69.6/69.6 other 81.2/81.6 unnamed 71.2/71.2
+#slot 17 t=34s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=7 rpm=2364 min=943 max=2364 edges=32 span=196676 zero=0 polls=1378
+[thermal] n=381 cpu0-2 87.6/89.2 cpu3-6 92.3/96.6 cpu7 93.5/97.8 cpuss 88.8/88.8 gpu 76.5/76.9 modem 70.0/70.0 other 81.6/82.0 unnamed 72.0/72.4
+#slot 18 t=36s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=8 rpm=2362 min=943 max=2364 edges=31 span=190473 zero=0 polls=1349
+[thermal] n=404 cpu0-2 89.2/90.0 cpu3-6 95.0/96.6 cpu7 93.9/97.8 cpuss 88.4/89.2 gpu 76.5/76.9 modem 70.0/70.4 other 82.4/82.4 unnamed 72.0/72.4
+#slot 19 t=38s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=9 rpm=2373 min=943 max=2373 edges=31 span=189581 zero=0 polls=1411
+[thermal] n=427 cpu0-2 88.8/90.0 cpu3-6 93.5/96.6 cpu7 94.6/97.8 cpuss 88.4/89.2 gpu 76.5/77.3 modem 70.4/70.4 other 81.2/82.4 unnamed 72.0/72.4
+#slot 20 t=40s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=10 rpm=2376 min=943 max=2376 edges=32 span=195703 zero=0 polls=1364
+[thermal] n=449 cpu0-2 88.4/90.0 cpu3-6 92.3/96.6 cpu7 95.4/97.8 cpuss 88.8/89.2 gpu 76.5/77.3 modem 70.4/70.4 other 82.4/82.4 unnamed 72.4/72.8
+#slot 21 t=42s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=11 rpm=2380 min=943 max=2380 edges=32 span=195364 zero=0 polls=1345
+[thermal] n=472 cpu0-2 88.8/90.0 cpu3-6 94.3/96.6 cpu7 94.3/97.8 cpuss 88.8/89.2 gpu 76.5/77.3 modem 70.4/70.8 other 82.4/82.8 unnamed 72.4/72.8
+#slot 22 t=44s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=12 rpm=2381 min=943 max=2381 edges=32 span=195258 zero=0 polls=1402
+[thermal] n=495 cpu0-2 88.0/90.0 cpu3-6 93.1/96.6 cpu7 94.3/97.8 cpuss 88.4/89.6 gpu 77.3/77.7 modem 70.4/71.2 other 82.4/82.8 unnamed 72.8/72.8
+#slot 23 t=46s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=13 rpm=2383 min=943 max=2383 edges=32 span=195131 zero=0 polls=1343
+[thermal] n=518 cpu0-2 88.8/90.0 cpu3-6 94.3/96.6 cpu7 93.5/97.8 cpuss 88.0/89.6 gpu 77.3/77.7 modem 70.8/71.2 other 82.4/83.2 unnamed 72.8/73.2
+#slot 24 t=48s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=14 rpm=2390 min=943 max=2390 edges=32 span=194502 zero=0 polls=1354
+[thermal] n=541 cpu0-2 88.4/90.0 cpu3-6 93.1/96.6 cpu7 93.9/97.8 cpuss 89.2/89.6 gpu 77.3/77.7 modem 71.2/71.2 other 82.4/83.2 unnamed 72.8/73.2
+#slot 25 t=50s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=15 rpm=2392 min=943 max=2392 edges=32 span=194330 zero=0 polls=1385
+[thermal] n=564 cpu0-2 88.8/90.0 cpu3-6 94.3/96.6 cpu7 94.6/97.8 cpuss 89.2/89.6 gpu 77.3/77.7 modem 71.2/71.6 other 82.4/83.2 unnamed 72.8/73.2
+#slot 26 t=52s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=16 rpm=2396 min=943 max=2396 edges=32 span=193993 zero=0 polls=1355
+[thermal] n=587 cpu0-2 89.2/90.0 cpu3-6 95.0/96.6 cpu7 94.3/97.8 cpuss 89.2/90.0 gpu 77.7/77.7 modem 71.2/71.6 other 82.8/83.2 unnamed 73.2/73.6
+#slot 27 t=54s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=17 rpm=2398 min=943 max=2398 edges=32 span=193831 zero=0 polls=1369
+[thermal] n=609 cpu0-2 88.4/90.0 cpu3-6 92.7/96.6 cpu7 95.4/97.8 cpuss 88.8/90.0 gpu 77.7/77.7 modem 71.6/71.6 other 82.8/83.2 unnamed 73.6/73.6
+#slot 28 t=56s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=18 rpm=2401 min=943 max=2401 edges=32 span=193668 zero=0 polls=1343
+[thermal] n=632 cpu0-2 89.6/90.0 cpu3-6 93.5/96.6 cpu7 94.3/97.8 cpuss 89.2/90.0 gpu 77.7/78.1 modem 71.6/71.6 other 82.8/83.6 unnamed 73.2/74.0
+#slot 29 t=58s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=19 rpm=2404 min=943 max=2404 edges=32 span=193349 zero=0 polls=1314
+[thermal] n=655 cpu0-2 89.6/90.4 cpu3-6 93.9/96.6 cpu7 94.6/97.8 cpuss 89.6/90.0 gpu 77.7/78.5 modem 72.0/72.0 other 83.2/83.6 unnamed 73.6/74.0
+#slot 30 t=60s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=20 rpm=2410 min=943 max=2410 edges=32 span=192942 zero=0 polls=1368
+[thermal] n=678 cpu0-2 90.0/90.4 cpu3-6 91.5/96.6 cpu7 94.6/97.8 cpuss 89.6/90.0 gpu 77.7/78.5 modem 72.0/72.0 other 83.6/83.6 unnamed 74.0/74.4
+#slot 31 t=62s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=21 rpm=2406 min=943 max=2410 edges=32 span=193192 zero=0 polls=1336
+[thermal] n=701 cpu0-2 90.0/90.4 cpu3-6 91.9/96.6 cpu7 94.6/97.8 cpuss 89.6/90.3 gpu 77.7/78.5 modem 72.0/72.4 other 83.6/84.0 unnamed 74.4/74.4
+#slot 32 t=64s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=22 rpm=2409 min=943 max=2410 edges=32 span=192965 zero=0 polls=1346
+[thermal] n=724 cpu0-2 89.2/90.4 cpu3-6 93.5/96.6 cpu7 94.6/97.8 cpuss 89.6/90.3 gpu 78.5/78.5 modem 72.4/72.4 other 83.2/84.0 unnamed 74.0/74.4
+#slot 33 t=66s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=23 rpm=2414 min=943 max=2414 edges=32 span=192548 zero=0 polls=1344
+[thermal] n=747 cpu0-2 88.8/90.4 cpu3-6 94.3/96.6 cpu7 95.0/97.8 cpuss 89.6/90.3 gpu 78.1/78.9 modem 72.4/72.8 other 83.6/84.0 unnamed 74.0/74.4
+#slot 34 t=68s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=24 rpm=2418 min=943 max=2418 edges=32 span=192259 zero=0 polls=1303
+[thermal] n=770 cpu0-2 89.6/90.4 cpu3-6 91.9/96.6 cpu7 94.6/97.8 cpuss 89.2/90.3 gpu 78.1/78.9 modem 72.4/72.8 other 84.0/84.0 unnamed 74.4/74.4
+#slot 35 t=70s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=25 rpm=2419 min=943 max=2419 edges=33 span=198361 zero=0 polls=1379
+[thermal] n=793 cpu0-2 90.0/90.4 cpu3-6 93.1/96.6 cpu7 93.5/97.8 cpuss 90.0/90.3 gpu 78.5/78.9 modem 72.8/72.8 other 83.6/84.0 unnamed 74.4/74.8
+#slot 36 t=72s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=26 rpm=2420 min=943 max=2420 edges=32 span=192132 zero=0 polls=1351
+[thermal] n=815 cpu0-2 89.2/90.4 cpu3-6 93.5/96.6 cpu7 94.6/97.8 cpuss 90.0/90.7 gpu 78.5/78.9 modem 72.8/72.8 other 84.0/84.0 unnamed 74.4/74.8
+#slot 37 t=74s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=27 rpm=2421 min=943 max=2421 edges=32 span=192000 zero=0 polls=1359
+[thermal] n=838 cpu0-2 88.4/90.4 cpu3-6 93.1/96.6 cpu7 94.6/97.8 cpuss 90.0/90.7 gpu 78.5/79.7 modem 73.2/73.6 other 82.0/84.0 unnamed 74.4/75.2
+#slot 38 t=76s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=28 rpm=2427 min=943 max=2427 edges=33 span=197725 zero=0 polls=1353
+[thermal] n=861 cpu0-2 89.6/90.4 cpu3-6 93.9/96.6 cpu7 93.5/97.8 cpuss 89.6/90.7 gpu 79.3/79.7 modem 72.8/73.6 other 83.6/84.0 unnamed 75.2/75.2
+#slot 39 t=78s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=29 rpm=2429 min=943 max=2429 edges=32 span=191385 zero=0 polls=1354
+[thermal] n=884 cpu0-2 90.0/90.7 cpu3-6 94.3/96.6 cpu7 95.4/97.8 cpuss 90.0/90.7 gpu 78.9/79.7 modem 73.2/73.6 other 84.4/84.4 unnamed 74.8/75.6
+#slot 40 t=80s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=30 rpm=2428 min=943 max=2429 edges=32 span=191459 zero=0 polls=1351
+[thermal] n=907 cpu0-2 90.0/90.7 cpu3-6 93.9/96.6 cpu7 95.0/97.8 cpuss 89.6/90.7 gpu 79.3/79.7 modem 73.2/73.6 other 84.4/84.4 unnamed 75.2/75.6
+#slot 41 t=82s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=31 rpm=2432 min=943 max=2432 edges=32 span=191159 zero=0 polls=1508
+[thermal] n=930 cpu0-2 88.0/90.7 cpu3-6 94.3/96.6 cpu7 93.9/97.8 cpuss 89.2/90.7 gpu 78.5/79.7 modem 73.6/73.6 other 84.0/84.8 unnamed 75.6/75.6
+#slot 42 t=84s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=32 rpm=2434 min=943 max=2434 edges=33 span=197170 zero=0 polls=1374
+[thermal] n=953 cpu0-2 90.0/91.5 cpu3-6 94.3/96.6 cpu7 95.0/97.8 cpuss 90.3/90.7 gpu 78.9/79.7 modem 73.2/74.0 other 84.0/84.8 unnamed 75.2/75.6
+#slot 43 t=86s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=33 rpm=2436 min=943 max=2436 edges=33 span=197016 zero=0 polls=1337
+[thermal] n=976 cpu0-2 90.4/91.5 cpu3-6 94.6/96.6 cpu7 95.0/97.8 cpuss 90.3/90.7 gpu 78.9/79.7 modem 73.2/74.0 other 84.8/84.8 unnamed 74.8/75.6
+#slot 44 t=88s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=34 rpm=2439 min=943 max=2439 edges=33 span=196763 zero=0 polls=1339
+[thermal] n=999 cpu0-2 89.6/91.5 cpu3-6 93.5/96.6 cpu7 93.9/97.8 cpuss 91.1/91.1 gpu 79.7/79.7 modem 73.6/74.0 other 84.0/84.8 unnamed 75.2/75.6
+#slot 45 t=90s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=35 rpm=2438 min=943 max=2439 edges=32 span=190653 zero=0 polls=1316
+[thermal] n=1022 cpu0-2 90.4/91.5 cpu3-6 93.5/96.6 cpu7 93.9/97.8 cpuss 90.0/91.1 gpu 79.3/79.7 modem 74.0/74.0 other 84.0/84.8 unnamed 75.6/75.6
+#slot 46 t=92s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=36 rpm=2444 min=943 max=2444 edges=33 span=196389 zero=0 polls=1350
+[thermal] n=1045 cpu0-2 90.0/91.5 cpu3-6 93.5/96.6 cpu7 93.9/97.8 cpuss 90.3/91.1 gpu 78.9/79.7 modem 73.6/74.0 other 84.0/84.8 unnamed 75.2/76.0
+#slot 47 t=94s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=37 rpm=2444 min=943 max=2444 edges=32 span=190200 zero=0 polls=1306
+[thermal] n=1067 cpu0-2 90.0/91.5 cpu3-6 92.7/96.6 cpu7 94.3/97.8 cpuss 90.0/91.1 gpu 78.9/79.7 modem 73.6/74.0 other 84.4/84.8 unnamed 75.6/76.0
+#slot 48 t=96s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=38 rpm=2445 min=943 max=2445 edges=32 span=190144 zero=0 polls=1327
+[thermal] n=1090 cpu0-2 88.8/91.5 cpu3-6 93.5/96.6 cpu7 94.6/97.8 cpuss 90.0/91.1 gpu 78.9/79.7 modem 74.0/74.0 other 84.0/85.2 unnamed 75.2/76.0
+#slot 49 t=98s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=39 rpm=2448 min=943 max=2448 edges=32 span=189909 zero=0 polls=1335
+[thermal] n=1113 cpu0-2 91.1/91.5 cpu3-6 93.1/96.6 cpu7 95.0/97.8 cpuss 91.1/91.5 gpu 79.7/79.7 modem 74.0/74.4 other 86.4/86.4 unnamed 75.6/76.0
+#slot 50 t=100s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=40 rpm=2452 min=943 max=2452 edges=33 span=195684 zero=0 polls=1314
+[thermal] n=1136 cpu0-2 90.4/93.1 cpu3-6 94.6/96.6 cpu7 93.5/97.8 cpuss 90.3/91.5 gpu 79.3/79.7 modem 73.6/74.4 other 84.8/86.4 unnamed 75.2/76.0
+#slot 51 t=102s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=41 rpm=2448 min=943 max=2452 edges=33 span=196026 zero=0 polls=1388
+[thermal] n=1159 cpu0-2 90.4/93.1 cpu3-6 94.3/96.6 cpu7 94.6/97.8 cpuss 90.7/91.5 gpu 79.7/79.7 modem 74.0/74.4 other 84.8/86.4 unnamed 76.0/76.0
+#slot 52 t=104s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=42 rpm=2447 min=943 max=2452 edges=33 span=196154 zero=0 polls=1366
+[thermal] n=1182 cpu0-2 90.4/93.1 cpu3-6 91.1/96.6 cpu7 95.4/97.8 cpuss 91.1/91.5 gpu 79.7/79.7 modem 74.0/74.4 other 84.8/86.4 unnamed 76.0/76.4
+#slot 53 t=106s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=43 rpm=2447 min=943 max=2452 edges=33 span=196130 zero=0 polls=1338
+[thermal] n=1205 cpu0-2 89.6/93.1 cpu3-6 93.5/96.6 cpu7 93.9/97.8 cpuss 90.3/91.5 gpu 79.3/79.7 modem 74.0/74.4 other 84.0/86.4 unnamed 75.6/76.4
+#slot 54 t=108s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=44 rpm=2455 min=943 max=2455 edges=32 span=189395 zero=0 polls=1365
+[thermal] n=1228 cpu0-2 90.0/93.1 cpu3-6 93.9/96.6 cpu7 93.5/97.8 cpuss 90.3/91.5 gpu 79.3/79.7 modem 74.0/74.4 other 85.2/86.4 unnamed 76.0/76.4
+#slot 55 t=110s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=45 rpm=2443 min=943 max=2455 edges=33 span=196456 zero=0 polls=1348
+[thermal] n=1251 cpu0-2 90.0/93.1 cpu3-6 91.5/96.6 cpu7 94.6/97.8 cpuss 90.3/91.5 gpu 79.3/79.7 modem 74.0/74.4 other 84.4/86.4 unnamed 75.6/76.4
+#slot 56 t=112s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=46 rpm=2444 min=943 max=2455 edges=33 span=196343 zero=0 polls=1353
+[thermal] n=1273 cpu0-2 90.4/93.1 cpu3-6 94.3/96.6 cpu7 94.6/97.8 cpuss 90.7/91.5 gpu 79.7/79.7 modem 74.0/74.4 other 85.2/86.4 unnamed 76.0/76.4
+#slot 57 t=114s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=47 rpm=2444 min=943 max=2455 edges=33 span=196370 zero=0 polls=1346
+[thermal] n=1296 cpu0-2 90.4/93.1 cpu3-6 93.9/97.0 cpu7 94.6/97.8 cpuss 90.7/91.5 gpu 79.3/80.1 modem 74.0/74.4 other 84.4/86.4 unnamed 76.0/76.4
+#slot 58 t=116s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=48 rpm=2445 min=943 max=2455 edges=32 span=190163 zero=0 polls=1360
+[thermal] n=1319 cpu0-2 90.0/93.1 cpu3-6 92.7/97.0 cpu7 94.3/97.8 cpuss 90.3/91.5 gpu 79.3/80.5 modem 74.4/74.4 other 84.8/86.4 unnamed 76.0/76.4
+#slot 59 t=118s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=49 rpm=2443 min=943 max=2455 edges=33 span=196419 zero=0 polls=1347
+[thermal] n=1342 cpu0-2 90.7/93.1 cpu3-6 94.3/97.0 cpu7 95.0/97.8 cpuss 91.1/91.5 gpu 79.3/80.5 modem 74.4/74.4 other 84.8/86.4 unnamed 75.6/76.4
+#slot 60 t=120s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=50 rpm=2442 min=943 max=2455 edges=32 span=190371 zero=0 polls=1386
+[thermal] n=1365 cpu0-2 90.7/93.1 cpu3-6 93.5/97.0 cpu7 94.6/97.8 cpuss 90.7/91.5 gpu 79.3/80.5 modem 74.4/74.8 other 84.8/86.4 unnamed 76.4/76.4
+#slot 61 t=122s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=51 rpm=2446 min=943 max=2455 edges=32 span=190097 zero=0 polls=1361
+[thermal] n=1388 cpu0-2 90.7/93.1 cpu3-6 94.3/97.0 cpu7 93.9/97.8 cpuss 90.7/91.5 gpu 80.1/80.5 modem 74.4/74.8 other 84.8/86.4 unnamed 76.4/76.8
+#slot 62 t=124s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=52 rpm=2445 min=943 max=2455 edges=32 span=190115 zero=0 polls=1333
+[thermal] n=1411 cpu0-2 90.4/93.1 cpu3-6 93.5/97.0 cpu7 95.0/97.8 cpuss 91.1/91.5 gpu 80.5/80.5 modem 75.2/75.2 other 85.6/86.4 unnamed 76.4/76.8
+#slot 63 t=126s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=53 rpm=2448 min=943 max=2455 edges=32 span=189935 zero=0 polls=1386
+[thermal] n=1434 cpu0-2 90.4/93.1 cpu3-6 94.6/97.0 cpu7 94.6/97.8 cpuss 90.3/91.5 gpu 79.3/80.9 modem 74.4/75.2 other 85.2/86.4 unnamed 75.6/76.8
+#slot 64 t=128s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=54 rpm=2447 min=943 max=2455 edges=32 span=190020 zero=0 polls=1359
+[thermal] n=1457 cpu0-2 90.0/93.1 cpu3-6 91.9/97.0 cpu7 94.3/97.8 cpuss 90.7/91.5 gpu 79.3/80.9 modem 74.4/75.2 other 84.4/86.4 unnamed 76.0/76.8
+#slot 65 t=130s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=55 rpm=2443 min=943 max=2455 edges=32 span=190308 zero=0 polls=1355
+[thermal] n=1480 cpu0-2 90.0/93.1 cpu3-6 93.1/97.0 cpu7 93.9/97.8 cpuss 90.7/91.5 gpu 79.7/80.9 modem 74.4/75.2 other 84.8/86.4 unnamed 76.4/76.8
+#slot 66 t=132s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=56 rpm=2447 min=943 max=2455 edges=33 span=196103 zero=0 polls=1374
+[thermal] n=1502 cpu0-2 90.4/93.1 cpu3-6 91.9/97.0 cpu7 94.6/97.8 cpuss 90.3/91.5 gpu 79.3/80.9 modem 74.8/75.2 other 84.8/86.4 unnamed 76.4/76.8
+#slot 67 t=134s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=57 rpm=2450 min=943 max=2455 edges=33 span=195884 zero=0 polls=1372
+[thermal] n=1525 cpu0-2 90.0/93.1 cpu3-6 94.3/97.0 cpu7 93.9/97.8 cpuss 90.7/91.5 gpu 79.7/80.9 modem 74.8/75.2 other 84.4/86.4 unnamed 76.4/76.8
+#slot 68 t=136s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=58 rpm=2452 min=943 max=2455 edges=33 span=195721 zero=0 polls=1347
+[thermal] n=1548 cpu0-2 90.4/93.1 cpu3-6 93.1/97.0 cpu7 94.3/97.8 cpuss 90.3/91.5 gpu 80.5/80.9 modem 74.8/75.2 other 84.8/86.4 unnamed 76.4/76.8
+#slot 69 t=138s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=59 rpm=2450 min=943 max=2455 edges=33 span=195903 zero=0 polls=1330
+[thermal] n=1571 cpu0-2 90.7/93.1 cpu3-6 93.5/97.0 cpu7 94.6/97.8 cpuss 90.3/91.5 gpu 80.1/80.9 modem 74.4/75.2 other 85.2/86.4 unnamed 76.8/76.8
+#slot 70 t=140s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=60 rpm=2454 min=943 max=2455 edges=33 span=195599 zero=0 polls=1351
+[thermal] n=1594 cpu0-2 90.7/93.1 cpu3-6 92.3/97.0 cpu7 95.0/97.8 cpuss 90.7/91.5 gpu 79.7/80.9 modem 74.8/75.2 other 85.2/86.4 unnamed 76.8/76.8
+#slot 71 t=142s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=61 rpm=2450 min=943 max=2455 edges=33 span=195892 zero=0 polls=1361
+[thermal] n=1617 cpu0-2 89.6/93.1 cpu3-6 93.5/97.0 cpu7 93.5/97.8 cpuss 90.3/91.5 gpu 80.1/80.9 modem 74.8/75.2 other 84.8/86.4 unnamed 76.4/76.8
+#slot 72 t=144s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=62 rpm=2455 min=943 max=2455 edges=33 span=195477 zero=0 polls=1326
+[thermal] n=1640 cpu0-2 90.4/93.1 cpu3-6 91.9/97.0 cpu7 94.6/97.8 cpuss 90.7/91.5 gpu 79.7/80.9 modem 74.8/75.2 other 84.8/86.4 unnamed 76.0/76.8
+#slot 73 t=146s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=63 rpm=2453 min=943 max=2455 edges=32 span=189510 zero=0 polls=1382
+[thermal] n=1664 cpu0-2 91.5/93.1 cpu3-6 93.5/97.0 cpu7 95.0/97.8 cpuss 90.7/91.5 gpu 80.5/80.9 modem 75.2/75.2 other 85.6/86.4 unnamed 76.8/76.8
+#slot 74 t=148s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=64 rpm=2451 min=943 max=2455 edges=33 span=195785 zero=0 polls=1351
+[thermal] n=1687 cpu0-2 89.2/93.1 cpu3-6 94.3/97.0 cpu7 93.5/97.8 cpuss 89.2/91.5 gpu 80.1/80.9 modem 74.4/75.2 other 83.6/86.4 unnamed 76.4/77.2
+#slot 75 t=150s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=65 rpm=2456 min=943 max=2456 edges=32 span=189266 zero=0 polls=1326
+[thermal] n=1709 cpu0-2 90.0/93.1 cpu3-6 94.3/97.0 cpu7 93.5/97.8 cpuss 90.3/91.5 gpu 79.7/80.9 modem 74.8/75.2 other 85.2/86.4 unnamed 76.4/77.2
+#slot 76 t=152s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=66 rpm=2461 min=943 max=2461 edges=33 span=195000 zero=0 polls=1331
+[thermal] n=1732 cpu0-2 91.5/93.1 cpu3-6 93.5/97.0 cpu7 94.6/97.8 cpuss 90.3/91.5 gpu 79.7/80.9 modem 74.8/75.2 other 84.0/86.4 unnamed 76.4/77.2
+#slot 77 t=154s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=67 rpm=2462 min=943 max=2462 edges=33 span=194956 zero=0 polls=1348
+[thermal] n=1755 cpu0-2 90.0/93.1 cpu3-6 93.9/97.0 cpu7 93.9/97.8 cpuss 90.3/91.5 gpu 80.1/80.9 modem 74.4/75.2 other 84.4/86.4 unnamed 76.0/77.2
+#slot 78 t=156s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=68 rpm=2462 min=943 max=2462 edges=32 span=188821 zero=0 polls=1345
+[thermal] n=1778 cpu0-2 90.4/93.1 cpu3-6 93.9/97.0 cpu7 93.5/97.8 cpuss 90.3/91.5 gpu 80.1/80.9 modem 74.8/75.2 other 85.2/86.4 unnamed 76.8/77.2
+#slot 79 t=158s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=69 rpm=2464 min=943 max=2464 edges=33 span=194732 zero=0 polls=1311
+[thermal] n=1801 cpu0-2 90.4/93.1 cpu3-6 94.3/97.0 cpu7 94.3/97.8 cpuss 91.1/91.5 gpu 80.1/80.9 modem 74.8/75.2 other 84.8/86.4 unnamed 76.4/77.2
+#slot 80 t=160s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=70 rpm=2465 min=943 max=2465 edges=33 span=194712 zero=0 polls=1348
+[thermal] n=1824 cpu0-2 91.9/93.1 cpu3-6 94.6/97.0 cpu7 93.9/97.8 cpuss 91.1/91.9 gpu 80.1/80.9 modem 74.4/75.6 other 85.2/86.8 unnamed 76.8/77.2
+#slot 81 t=162s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=71 rpm=2467 min=943 max=2467 edges=33 span=194518 zero=0 polls=1481
+[thermal] n=1847 cpu0-2 86.8/93.1 cpu3-6 90.3/97.0 cpu7 94.6/97.8 cpuss 89.6/91.9 gpu 79.7/80.9 modem 75.2/75.6 other 82.4/86.8 unnamed 76.4/77.2
+#slot 82 t=164s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=72 rpm=2466 min=943 max=2467 edges=33 span=194588 zero=0 polls=1380
+[thermal] n=1870 cpu0-2 91.1/93.1 cpu3-6 90.0/97.0 cpu7 94.6/97.8 cpuss 92.3/92.3 gpu 79.7/80.9 modem 74.8/75.6 other 86.8/86.8 unnamed 76.8/77.2
+#slot 83 t=166s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=73 rpm=2468 min=943 max=2468 edges=32 span=188393 zero=0 polls=1459
+[thermal] n=1893 cpu0-2 91.9/93.1 cpu3-6 92.7/97.0 cpu7 95.0/97.8 cpuss 90.7/92.3 gpu 80.1/80.9 modem 74.8/75.6 other 85.6/86.8 unnamed 76.4/77.2
+#slot 84 t=168s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=74 rpm=2464 min=943 max=2468 edges=33 span=194735 zero=0 polls=1577
+[thermal] n=1915 cpu0-2 86.4/93.1 cpu3-6 95.0/97.0 cpu7 90.7/97.8 cpuss 86.8/92.3 gpu 78.5/80.9 modem 74.4/75.6 other 82.0/86.8 unnamed 76.0/77.2
+#slot 85 t=170s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=75 rpm=2471 min=943 max=2471 edges=33 span=194192 zero=0 polls=1544
+[thermal] n=1938 cpu0-2 90.4/93.1 cpu3-6 93.9/97.0 cpu7 93.1/97.8 cpuss 90.7/92.3 gpu 79.7/80.9 modem 74.0/75.6 other 84.8/86.8 unnamed 76.0/77.2
+#slot 86 t=172s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=76 rpm=2470 min=943 max=2471 edges=33 span=194261 zero=0 polls=1462
+[thermal] n=1961 cpu0-2 88.8/93.1 cpu3-6 93.9/97.0 cpu7 94.3/97.8 cpuss 90.0/92.3 gpu 79.7/80.9 modem 74.4/75.6 other 84.0/86.8 unnamed 76.0/77.2
+#slot 87 t=174s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=77 rpm=2473 min=943 max=2473 edges=33 span=194049 zero=0 polls=1380
+[thermal] n=1984 cpu0-2 89.6/93.1 cpu3-6 94.6/97.0 cpu7 94.6/97.8 cpuss 90.0/92.3 gpu 79.7/80.9 modem 74.8/75.6 other 84.4/86.8 unnamed 76.8/77.2
+#slot 88 t=176s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=78 rpm=2472 min=943 max=2473 edges=33 span=194099 zero=0 polls=1559
+[thermal] n=2007 cpu0-2 90.7/93.1 cpu3-6 90.3/97.0 cpu7 92.3/97.8 cpuss 90.7/92.3 gpu 78.1/80.9 modem 74.4/75.6 other 86.0/86.8 unnamed 76.0/77.2
+#slot 89 t=178s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=79 rpm=2470 min=943 max=2473 edges=33 span=194254 zero=0 polls=1515
+[thermal] n=2030 cpu0-2 90.4/93.1 cpu3-6 88.8/97.0 cpu7 95.4/98.2 cpuss 89.6/92.3 gpu 78.9/80.9 modem 74.4/75.6 other 85.6/86.8 unnamed 76.4/77.2
+#slot 90 t=180s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=80 rpm=2475 min=943 max=2475 edges=33 span=193870 zero=0 polls=1419
+[thermal] n=2053 cpu0-2 92.7/93.1 cpu3-6 92.3/97.0 cpu7 94.6/98.2 cpuss 91.1/92.7 gpu 79.3/80.9 modem 74.4/75.6 other 86.4/88.0 unnamed 76.4/77.2
+#slot 91 t=182s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=81 rpm=2477 min=943 max=2477 edges=33 span=193748 zero=0 polls=1425
+[thermal] n=2076 cpu0-2 89.6/93.1 cpu3-6 95.0/97.0 cpu7 95.4/100.1 cpuss 89.2/93.1 gpu 78.5/80.9 modem 74.8/75.6 other 86.0/88.0 unnamed 76.4/77.2
+#slot 92 t=184s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=82 rpm=2479 min=943 max=2479 edges=33 span=193584 zero=0 polls=1437
+[thermal] n=2099 cpu0-2 91.1/93.1 cpu3-6 93.1/97.0 cpu7 95.4/100.1 cpuss 90.7/93.1 gpu 78.9/80.9 modem 74.4/75.6 other 85.6/88.0 unnamed 76.4/77.2
+#slot 93 t=186s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=83 rpm=2477 min=943 max=2479 edges=33 span=193750 zero=0 polls=1366
+[thermal] n=2121 cpu0-2 93.1/93.1 cpu3-6 94.6/97.0 cpu7 93.9/100.1 cpuss 92.3/93.1 gpu 78.5/80.9 modem 74.8/75.6 other 86.4/88.0 unnamed 76.4/77.2
+#slot 94 t=188s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=84 rpm=2484 min=943 max=2484 edges=34 span=199254 zero=0 polls=1438
+[thermal] n=2144 cpu0-2 90.7/93.1 cpu3-6 93.9/97.0 cpu7 91.5/100.1 cpuss 90.7/93.1 gpu 78.9/80.9 modem 74.8/75.6 other 85.6/88.0 unnamed 76.4/77.2
+#slot 95 t=190s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=85 rpm=2478 min=943 max=2484 edges=33 span=193652 zero=0 polls=1424
+[thermal] n=2167 cpu0-2 90.7/93.1 cpu3-6 95.0/97.0 cpu7 90.3/100.1 cpuss 90.7/93.1 gpu 78.9/80.9 modem 74.8/75.6 other 86.8/88.0 unnamed 76.4/77.2
+#slot 96 t=192s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=86 rpm=2482 min=943 max=2484 edges=33 span=193320 zero=0 polls=1432
+[thermal] n=2190 cpu0-2 91.5/93.1 cpu3-6 93.5/97.0 cpu7 91.1/100.1 cpuss 91.1/93.1 gpu 79.3/80.9 modem 74.4/75.6 other 87.2/88.0 unnamed 76.4/77.2
+#slot 97 t=194s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=87 rpm=2480 min=943 max=2484 edges=33 span=193493 zero=0 polls=1403
+[thermal] n=2213 cpu0-2 88.8/93.5 cpu3-6 92.3/97.0 cpu7 93.9/100.1 cpuss 89.6/93.5 gpu 78.9/80.9 modem 74.8/75.6 other 85.2/88.0 unnamed 76.0/77.2
+#slot 98 t=196s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=88 rpm=2482 min=943 max=2484 edges=33 span=193384 zero=0 polls=1484
+[thermal] n=2236 cpu0-2 90.7/93.5 cpu3-6 94.3/97.0 cpu7 90.0/100.1 cpuss 90.7/93.5 gpu 78.5/80.9 modem 74.8/75.6 other 86.0/88.0 unnamed 76.8/77.2
+#slot 99 t=198s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=89 rpm=2485 min=943 max=2485 edges=34 span=199157 zero=0 polls=1392
+[thermal] n=2259 cpu0-2 91.5/93.5 cpu3-6 90.0/97.0 cpu7 94.6/100.1 cpuss 91.5/93.5 gpu 78.9/80.9 modem 74.4/75.6 other 87.2/88.0 unnamed 76.4/77.2
+#slot 100 t=200s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=90 rpm=2484 min=943 max=2485 edges=33 span=193160 zero=0 polls=1494
+[thermal] n=2282 cpu0-2 91.9/93.5 cpu3-6 90.0/97.0 cpu7 91.1/100.1 cpuss 91.5/93.5 gpu 78.9/80.9 modem 74.8/75.6 other 87.2/88.4 unnamed 76.4/77.2
+#slot 101 t=202s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=91 rpm=2484 min=943 max=2485 edges=33 span=193166 zero=0 polls=1477
+[thermal] n=2305 cpu0-2 89.6/93.5 cpu3-6 95.0/97.0 cpu7 89.2/100.1 cpuss 89.6/93.5 gpu 78.5/80.9 modem 74.4/75.6 other 85.6/88.4 unnamed 76.0/77.2
+#slot 102 t=204s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=92 rpm=2480 min=943 max=2485 edges=34 span=199520 zero=0 polls=1418
+[thermal] n=2327 cpu0-2 91.1/93.5 cpu3-6 94.6/97.0 cpu7 90.0/100.1 cpuss 90.7/93.5 gpu 78.9/80.9 modem 74.8/75.6 other 87.2/88.4 unnamed 76.4/77.2
+#slot 103 t=206s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=93 rpm=2487 min=943 max=2487 edges=33 span=192982 zero=0 polls=1441
+[thermal] n=2350 cpu0-2 91.5/93.5 cpu3-6 95.0/97.0 cpu7 93.5/100.1 cpuss 91.5/93.5 gpu 78.9/80.9 modem 74.8/75.6 other 87.2/88.4 unnamed 76.8/77.2
+#slot 104 t=208s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=94 rpm=2484 min=943 max=2487 edges=33 span=193169 zero=0 polls=1345
+[thermal] n=2373 cpu0-2 91.5/93.5 cpu3-6 90.0/97.0 cpu7 94.6/100.1 cpuss 91.5/93.5 gpu 79.7/80.9 modem 75.2/75.6 other 87.2/88.4 unnamed 76.8/77.2
+#slot 105 t=210s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=95 rpm=2489 min=943 max=2489 edges=34 span=198849 zero=0 polls=1397
+[thermal] n=2396 cpu0-2 91.9/93.9 cpu3-6 93.9/97.0 cpu7 95.0/100.1 cpuss 91.5/93.5 gpu 79.3/80.9 modem 75.2/75.6 other 86.8/88.4 unnamed 76.8/77.2
+#slot 106 t=212s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=96 rpm=2482 min=943 max=2489 edges=33 span=193354 zero=0 polls=1451
+[thermal] n=2419 cpu0-2 92.3/93.9 cpu3-6 90.7/97.0 cpu7 91.1/100.1 cpuss 91.9/93.5 gpu 78.9/80.9 modem 75.2/75.6 other 87.2/88.4 unnamed 76.4/77.2
+#slot 107 t=214s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=97 rpm=2486 min=943 max=2489 edges=33 span=193045 zero=0 polls=1501
+[thermal] n=2442 cpu0-2 90.0/93.9 cpu3-6 93.9/97.0 cpu7 90.0/100.1 cpuss 89.6/93.5 gpu 78.9/80.9 modem 74.8/75.6 other 85.6/88.4 unnamed 76.4/77.2
+#slot 108 t=216s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=98 rpm=2491 min=943 max=2491 edges=33 span=192685 zero=0 polls=1433
+[thermal] n=2465 cpu0-2 91.5/93.9 cpu3-6 93.1/97.0 cpu7 94.6/100.1 cpuss 91.9/93.5 gpu 80.5/80.9 modem 75.2/75.6 other 86.4/88.4 unnamed 76.8/77.2
+#slot 109 t=218s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=99 rpm=2491 min=943 max=2491 edges=33 span=192650 zero=0 polls=1501
+[thermal] n=2488 cpu0-2 90.7/93.9 cpu3-6 93.5/97.0 cpu7 88.8/100.1 cpuss 90.0/93.5 gpu 78.5/80.9 modem 74.8/75.6 other 86.0/88.4 unnamed 76.8/77.2
+#slot 110 t=220s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=100 rpm=2490 min=943 max=2491 edges=33 span=192750 zero=0 polls=1471
+[thermal] n=2510 cpu0-2 91.9/93.9 cpu3-6 93.9/97.0 cpu7 95.8/100.1 cpuss 91.9/93.5 gpu 79.7/80.9 modem 75.2/75.6 other 86.4/88.4 unnamed 76.8/77.2
+#slot 111 t=222s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=101 rpm=2491 min=943 max=2491 edges=33 span=192635 zero=0 polls=1462
+[thermal] n=2533 cpu0-2 91.1/93.9 cpu3-6 94.3/97.0 cpu7 94.6/100.1 cpuss 90.7/93.5 gpu 78.9/80.9 modem 74.8/75.6 other 85.6/88.4 unnamed 76.8/77.2
+#slot 112 t=224s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=102 rpm=2495 min=943 max=2495 edges=33 span=192356 zero=0 polls=1488
+[thermal] n=2556 cpu0-2 92.7/93.9 cpu3-6 93.1/97.0 cpu7 95.0/100.1 cpuss 93.1/93.5 gpu 79.7/80.9 modem 75.2/75.6 other 88.0/88.4 unnamed 77.2/77.2
+#slot 113 t=226s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=103 rpm=2494 min=943 max=2495 edges=33 span=192410 zero=0 polls=1464
+[thermal] n=2579 cpu0-2 84.4/94.3 cpu3-6 92.7/97.0 cpu7 85.3/100.1 cpuss 85.3/93.5 gpu 78.1/80.9 modem 74.8/75.6 other 81.2/88.4 unnamed 76.0/77.6
+#slot 114 t=228s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=104 rpm=2495 min=943 max=2495 edges=34 span=198374 zero=0 polls=1569
+[thermal] n=2602 cpu0-2 77.6/94.3 cpu3-6 78.2/97.0 cpu7 89.2/100.1 cpuss 79.0/93.5 gpu 74.6/80.9 modem 72.8/75.6 other 76.0/88.4 unnamed 73.6/77.6
+#slot 115 t=230s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=105 rpm=2496 min=943 max=2496 edges=33 span=192274 zero=0 polls=1580
+[thermal] n=2625 cpu0-2 88.0/94.3 cpu3-6 94.3/97.0 cpu7 88.8/100.1 cpuss 87.2/93.5 gpu 77.7/80.9 modem 72.8/75.6 other 81.6/88.4 unnamed 74.4/77.6
+#slot 116 t=232s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=106 rpm=2495 min=943 max=2496 edges=33 span=192321 zero=0 polls=1604
+[thermal] n=2648 cpu0-2 84.0/94.3 cpu3-6 93.5/97.0 cpu7 84.5/100.1 cpuss 83.7/93.5 gpu 75.7/80.9 modem 72.8/75.6 other 80.4/88.4 unnamed 74.0/77.6
+#slot 117 t=234s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=107 rpm=2498 min=943 max=2498 edges=33 span=192147 zero=0 polls=1567
+[thermal] n=2671 cpu0-2 88.0/94.3 cpu3-6 93.9/97.0 cpu7 93.1/100.1 cpuss 87.6/93.5 gpu 76.9/80.9 modem 72.8/75.6 other 81.6/88.4 unnamed 73.6/77.6
+#slot 118 t=236s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=108 rpm=2494 min=943 max=2498 edges=34 span=198424 zero=0 polls=1394
+[thermal] n=2693 cpu0-2 77.6/94.3 cpu3-6 88.0/97.0 cpu7 79.8/100.1 cpuss 79.4/93.5 gpu 74.2/80.9 modem 72.8/75.6 other 76.0/88.4 unnamed 73.6/77.6
+#slot 119 t=238s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=109 rpm=2493 min=943 max=2498 edges=33 span=192532 zero=0 polls=1427
+[thermal] n=2716 cpu0-2 86.8/94.3 cpu3-6 89.6/97.0 cpu7 92.7/100.1 cpuss 87.2/93.5 gpu 77.7/80.9 modem 73.6/75.6 other 81.6/88.4 unnamed 74.8/77.6
+#slot 120 t=240s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=110 rpm=2497 min=943 max=2498 edges=33 span=192163 zero=0 polls=1370
+[thermal] n=2739 cpu0-2 89.6/94.3 cpu3-6 94.6/97.0 cpu7 92.7/100.1 cpuss 90.0/93.5 gpu 79.7/80.9 modem 74.0/75.6 other 84.8/88.4 unnamed 75.2/77.6
+#slot 121 t=242s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=111 rpm=2496 min=943 max=2498 edges=33 span=192254 zero=0 polls=1428
+[thermal] n=2762 cpu0-2 85.2/94.3 cpu3-6 93.5/97.0 cpu7 85.3/100.1 cpuss 85.3/93.5 gpu 76.9/80.9 modem 73.6/75.6 other 82.0/88.4 unnamed 75.2/77.6
+#slot 122 t=244s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=112 rpm=2499 min=943 max=2499 edges=33 span=192029 zero=0 polls=1456
+[thermal] n=2785 cpu0-2 86.0/94.3 cpu3-6 93.5/97.0 cpu7 87.2/100.1 cpuss 86.0/93.5 gpu 76.9/80.9 modem 74.0/75.6 other 82.8/88.4 unnamed 75.2/77.6
+#slot 123 t=246s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=113 rpm=2496 min=943 max=2499 edges=33 span=192234 zero=0 polls=1565
+[thermal] n=2808 cpu0-2 78.0/94.3 cpu3-6 89.2/97.0 cpu7 78.6/100.1 cpuss 78.6/93.5 gpu 73.4/80.9 modem 72.4/75.6 other 75.2/88.4 unnamed 73.2/77.6
+#slot 124 t=248s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=114 rpm=2497 min=943 max=2499 edges=33 span=192158 zero=0 polls=1601
+[thermal] n=2831 cpu0-2 76.4/94.3 cpu3-6 86.0/97.0 cpu7 78.2/100.1 cpuss 77.8/93.5 gpu 73.8/80.9 modem 71.2/75.6 other 74.4/88.4 unnamed 72.4/77.6
+#slot 125 t=250s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=115 rpm=2500 min=943 max=2500 edges=33 span=191989 zero=0 polls=1591
+[thermal] n=2854 cpu0-2 73.6/94.3 cpu3-6 74.7/97.0 cpu7 84.5/100.1 cpuss 75.1/93.5 gpu 71.4/80.9 modem 70.4/75.6 other 72.8/88.4 unnamed 71.2/77.6
+#slot 126 t=252s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=116 rpm=2499 min=943 max=2500 edges=33 span=192033 zero=0 polls=1593
+[thermal] n=2876 cpu0-2 72.8/94.3 cpu3-6 82.9/97.0 cpu7 75.1/100.1 cpuss 74.3/93.5 gpu 70.6/80.9 modem 70.0/75.6 other 71.6/88.4 unnamed 70.4/77.6
+#slot 127 t=254s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=117 rpm=2499 min=943 max=2500 edges=33 span=192038 zero=0 polls=1599
+[thermal] n=2899 cpu0-2 74.0/94.3 cpu3-6 84.1/97.0 cpu7 73.9/100.1 cpuss 74.3/93.5 gpu 70.6/80.9 modem 69.2/75.6 other 71.2/88.4 unnamed 70.0/77.6
+#slot 128 t=256s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=118 rpm=2493 min=943 max=2500 edges=33 span=192500 zero=0 polls=1598
+[thermal] n=2922 cpu0-2 72.0/94.3 cpu3-6 73.1/97.0 cpu7 82.9/100.1 cpuss 73.5/93.5 gpu 70.2/80.9 modem 69.2/75.6 other 70.8/88.4 unnamed 69.6/77.6
+#slot 129 t=258s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=119 rpm=2500 min=943 max=2500 edges=33 span=191995 zero=0 polls=1598
+[thermal] n=2945 cpu0-2 74.8/94.3 cpu3-6 84.1/97.0 cpu7 75.5/100.1 cpuss 74.7/93.5 gpu 70.6/80.9 modem 69.2/75.6 other 72.0/88.4 unnamed 70.0/77.6
+#slot 130 t=260s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=120 rpm=2497 min=943 max=2500 edges=33 span=192198 zero=0 polls=1598
+[thermal] n=2968 cpu0-2 73.2/94.3 cpu3-6 82.5/97.0 cpu7 73.5/100.1 cpuss 73.1/93.5 gpu 69.4/80.9 modem 68.8/75.6 other 70.4/88.4 unnamed 69.6/77.6
+#slot 131 t=262s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=121 rpm=2502 min=943 max=2502 edges=34 span=197786 zero=0 polls=1592
+[thermal] n=2991 cpu0-2 70.8/94.3 cpu3-6 81.3/97.0 cpu7 72.7/100.1 cpuss 73.1/93.5 gpu 69.4/80.9 modem 68.4/75.6 other 70.4/88.4 unnamed 68.4/77.6
+#slot 132 t=264s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=122 rpm=2499 min=943 max=2502 edges=33 span=192038 zero=0 polls=1595
+[thermal] n=3014 cpu0-2 70.8/94.3 cpu3-6 72.0/97.0 cpu7 81.7/100.1 cpuss 72.3/93.5 gpu 69.0/80.9 modem 68.0/75.6 other 70.0/88.4 unnamed 68.8/77.6
+#slot 133 t=266s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=123 rpm=2495 min=943 max=2502 edges=33 span=192338 zero=0 polls=1592
+[thermal] n=3037 cpu0-2 72.4/94.3 cpu3-6 82.5/97.0 cpu7 72.3/100.1 cpuss 72.0/93.5 gpu 68.6/80.9 modem 68.0/75.6 other 70.0/88.4 unnamed 68.4/77.6
+#slot 134 t=268s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=124 rpm=2496 min=943 max=2502 edges=33 span=192270 zero=0 polls=1592
+[thermal] n=3059 cpu0-2 73.6/94.3 cpu3-6 83.3/97.0 cpu7 76.3/100.1 cpuss 76.3/93.5 gpu 70.6/80.9 modem 68.4/75.6 other 71.2/88.4 unnamed 68.8/77.6
+#slot 135 t=270s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=125 rpm=2496 min=943 max=2502 edges=33 span=192233 zero=0 polls=1592
+[thermal] n=3082 cpu0-2 70.4/94.3 cpu3-6 80.2/97.0 cpu7 72.3/100.1 cpuss 72.3/93.5 gpu 68.2/80.9 modem 67.7/75.6 other 69.6/88.4 unnamed 68.0/77.6
+#slot 136 t=272s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=126 rpm=2495 min=943 max=2502 edges=33 span=192367 zero=0 polls=1600
+[thermal] n=3105 cpu0-2 71.2/94.3 cpu3-6 81.3/97.0 cpu7 71.6/100.1 cpuss 72.0/93.5 gpu 67.8/80.9 modem 67.7/75.6 other 69.2/88.4 unnamed 67.7/77.6
+#slot 137 t=274s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=127 rpm=2497 min=943 max=2502 edges=34 span=198167 zero=0 polls=1604
+[thermal] n=3128 cpu0-2 71.6/94.3 cpu3-6 81.7/97.0 cpu7 71.2/100.1 cpuss 71.6/93.5 gpu 67.8/80.9 modem 67.3/75.6 other 69.2/88.4 unnamed 67.3/77.6
+#slot 138 t=276s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=128 rpm=2497 min=943 max=2502 edges=33 span=192200 zero=0 polls=1597
+[thermal] n=3151 cpu0-2 69.6/94.3 cpu3-6 79.8/97.0 cpu7 71.6/100.1 cpuss 71.2/93.5 gpu 67.4/80.9 modem 67.3/75.6 other 68.8/88.4 unnamed 66.9/77.6
+#slot 139 t=278s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=129 rpm=2493 min=943 max=2502 edges=33 span=192480 zero=0 polls=1604
+[thermal] n=3174 cpu0-2 71.2/94.3 cpu3-6 78.2/97.0 cpu7 82.5/100.1 cpuss 72.7/93.5 gpu 67.4/80.9 modem 66.9/75.6 other 68.4/88.4 unnamed 67.3/77.6
+#slot 140 t=280s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=130 rpm=2491 min=943 max=2502 edges=33 span=192679 zero=0 polls=1599
+[thermal] n=3197 cpu0-2 70.8/94.3 cpu3-6 81.0/97.0 cpu7 71.2/100.1 cpuss 71.2/93.5 gpu 67.4/80.9 modem 66.9/75.6 other 68.4/88.4 unnamed 67.3/77.6
+#slot 141 t=282s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=131 rpm=2491 min=943 max=2502 edges=33 span=192677 zero=0 polls=1600
+[thermal] n=3219 cpu0-2 70.8/94.3 cpu3-6 81.0/97.0 cpu7 70.8/100.1 cpuss 71.2/93.5 gpu 67.1/80.9 modem 66.9/75.6 other 68.0/88.4 unnamed 66.9/77.6
+#slot 142 t=284s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=132 rpm=2492 min=943 max=2502 edges=34 span=198619 zero=0 polls=1594
+[thermal] n=3242 cpu0-2 68.8/94.3 cpu3-6 79.0/97.0 cpu7 70.4/100.1 cpuss 70.8/93.5 gpu 66.7/80.9 modem 66.5/75.6 other 68.0/88.4 unnamed 66.9/77.6
+#slot 143 t=286s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=133 rpm=2490 min=943 max=2502 edges=33 span=192706 zero=0 polls=1593
+[thermal] n=3265 cpu0-2 68.4/94.3 cpu3-6 78.6/97.0 cpu7 70.0/100.1 cpuss 70.4/93.5 gpu 67.1/80.9 modem 66.5/75.6 other 68.4/88.4 unnamed 66.5/77.6
+#slot 144 t=288s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=134 rpm=2486 min=943 max=2502 edges=33 span=193020 zero=0 polls=1595
+[thermal] n=3288 cpu0-2 69.6/94.3 cpu3-6 80.2/97.0 cpu7 70.0/100.1 cpuss 70.0/93.5 gpu 66.3/80.9 modem 65.7/75.6 other 67.7/88.4 unnamed 66.1/77.6
+#slot 145 t=290s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=135 rpm=2492 min=943 max=2502 edges=33 span=192599 zero=0 polls=1591
+[thermal] n=3311 cpu0-2 70.8/94.3 cpu3-6 81.0/97.0 cpu7 70.4/100.1 cpuss 70.8/93.5 gpu 67.1/80.9 modem 66.1/75.6 other 67.7/88.4 unnamed 66.5/77.6
+#slot 146 t=292s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=136 rpm=2487 min=943 max=2502 edges=34 span=199008 zero=0 polls=1598
+[thermal] n=3334 cpu0-2 68.4/94.3 cpu3-6 79.4/97.0 cpu7 69.6/100.1 cpuss 70.0/93.5 gpu 66.3/80.9 modem 66.1/75.6 other 67.3/88.4 unnamed 66.1/77.6
+#slot 147 t=295s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=137 rpm=2483 min=943 max=2502 edges=33 span=193277 zero=0 polls=1600
+[thermal] n=3357 cpu0-2 68.8/94.3 cpu3-6 79.4/97.0 cpu7 69.6/100.1 cpuss 70.0/93.5 gpu 66.3/80.9 modem 65.3/75.6 other 66.9/88.4 unnamed 65.7/77.6
+#slot 148 t=297s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=138 rpm=2486 min=943 max=2502 edges=33 span=193061 zero=0 polls=1593
+[thermal] n=3380 cpu0-2 68.0/94.3 cpu3-6 79.0/97.0 cpu7 69.6/100.1 cpuss 70.0/93.5 gpu 65.9/80.9 modem 65.7/75.6 other 67.3/88.4 unnamed 65.7/77.6
+#slot 149 t=299s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=139 rpm=2483 min=943 max=2502 edges=33 span=193271 zero=0 polls=1594
+[thermal] n=3402 cpu0-2 67.7/94.3 cpu3-6 79.4/97.0 cpu7 68.8/100.1 cpuss 69.6/93.5 gpu 65.9/80.9 modem 65.3/75.6 other 66.9/88.4 unnamed 65.7/77.6
+#slot 150 t=301s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=140 rpm=2481 min=943 max=2502 edges=33 span=193434 zero=0 polls=1596
+[thermal] n=3425 cpu0-2 68.4/94.3 cpu3-6 70.0/97.0 cpu7 79.8/100.1 cpuss 70.4/93.5 gpu 65.9/80.9 modem 65.3/75.6 other 67.3/88.4 unnamed 65.7/77.6
+#slot 151 t=303s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=141 rpm=2480 min=943 max=2502 edges=33 span=193499 zero=0 polls=1596
+[thermal] n=3448 cpu0-2 68.0/94.3 cpu3-6 78.2/97.0 cpu7 69.6/100.1 cpuss 69.6/93.5 gpu 65.9/80.9 modem 64.9/75.6 other 66.9/88.4 unnamed 65.7/77.6
+#slot 152 t=305s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=142 rpm=2481 min=943 max=2502 edges=33 span=193439 zero=0 polls=1598
+[thermal] n=3471 cpu0-2 68.8/94.3 cpu3-6 79.4/97.0 cpu7 69.2/100.1 cpuss 69.2/93.5 gpu 65.5/80.9 modem 64.9/75.6 other 66.9/88.4 unnamed 65.7/77.6
+#slot 153 t=307s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=143 rpm=2475 min=943 max=2502 edges=33 span=193867 zero=0 polls=1602
+[thermal] n=3494 cpu0-2 67.3/94.3 cpu3-6 77.0/97.0 cpu7 68.8/100.1 cpuss 69.2/93.5 gpu 65.5/80.9 modem 64.5/75.6 other 66.5/88.4 unnamed 64.9/77.6
+#slot 154 t=309s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=144 rpm=2478 min=943 max=2502 edges=33 span=193700 zero=0 polls=1597
+[thermal] n=3517 cpu0-2 67.3/94.3 cpu3-6 77.0/97.0 cpu7 68.4/100.1 cpuss 68.8/93.5 gpu 65.1/80.9 modem 64.9/75.6 other 66.1/88.4 unnamed 65.3/77.6
+#slot 155 t=311s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=145 rpm=2475 min=943 max=2502 edges=33 span=193928 zero=0 polls=1595
+[thermal] n=3540 cpu0-2 69.6/94.3 cpu3-6 79.8/97.0 cpu7 69.6/100.1 cpuss 70.0/93.5 gpu 65.5/80.9 modem 64.9/75.6 other 66.9/88.4 unnamed 65.7/77.6
+#slot 156 t=313s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=146 rpm=2477 min=943 max=2502 edges=33 span=193730 zero=0 polls=1601
+[thermal] n=3562 cpu0-2 68.0/94.3 cpu3-6 78.2/97.0 cpu7 77.8/100.1 cpuss 70.8/93.5 gpu 65.9/80.9 modem 64.9/75.6 other 66.9/88.4 unnamed 64.9/77.6
+#slot 157 t=315s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=147 rpm=2477 min=943 max=2502 edges=33 span=193772 zero=0 polls=1588
+[thermal] n=3585 cpu0-2 68.4/94.3 cpu3-6 78.2/97.0 cpu7 75.5/100.1 cpuss 70.0/93.5 gpu 65.5/80.9 modem 64.5/75.6 other 66.1/88.4 unnamed 64.5/77.6
+#slot 158 t=317s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=148 rpm=2467 min=943 max=2502 edges=33 span=194519 zero=0 polls=1591
+[thermal] n=3608 cpu0-2 68.4/94.3 cpu3-6 78.6/97.0 cpu7 68.4/100.1 cpuss 68.8/93.5 gpu 65.1/80.9 modem 64.1/75.6 other 66.1/88.4 unnamed 64.5/77.6
+#slot 159 t=319s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=149 rpm=2469 min=943 max=2502 edges=33 span=194408 zero=0 polls=1591
+[thermal] n=3631 cpu0-2 68.4/94.3 cpu3-6 78.2/97.0 cpu7 68.0/100.1 cpuss 68.0/93.5 gpu 64.7/80.9 modem 64.1/75.6 other 66.1/88.4 unnamed 64.5/77.6
+#slot 160 t=321s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=150 rpm=2469 min=943 max=2502 edges=33 span=194364 zero=0 polls=1600
+[thermal] n=3654 cpu0-2 68.8/94.3 cpu3-6 79.0/97.0 cpu7 70.4/100.1 cpuss 70.4/93.5 gpu 65.5/80.9 modem 64.5/75.6 other 67.3/88.4 unnamed 64.9/77.6
+#slot 161 t=323s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=151 rpm=2465 min=943 max=2502 edges=32 span=188596 zero=0 polls=1597
+[thermal] n=3677 cpu0-2 66.5/94.3 cpu3-6 76.3/97.0 cpu7 68.0/100.1 cpuss 68.0/93.5 gpu 64.3/80.9 modem 64.1/75.6 other 66.1/88.4 unnamed 64.1/77.6
+#slot 162 t=325s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=152 rpm=2470 min=943 max=2502 edges=33 span=194269 zero=0 polls=1599
+[thermal] n=3700 cpu0-2 67.7/94.3 cpu3-6 78.6/97.0 cpu7 67.6/100.1 cpuss 68.0/93.5 gpu 64.7/80.9 modem 63.7/75.6 other 65.7/88.4 unnamed 64.1/77.6
+#slot 163 t=327s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=153 rpm=2462 min=943 max=2502 edges=33 span=194954 zero=0 polls=1601
+[thermal] n=3723 cpu0-2 66.1/94.3 cpu3-6 76.3/97.0 cpu7 67.6/100.1 cpuss 68.0/93.5 gpu 64.3/80.9 modem 63.7/75.6 other 64.9/88.4 unnamed 63.7/77.6
+#slot 164 t=329s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=154 rpm=2462 min=943 max=2502 edges=33 span=194939 zero=0 polls=1599
+[thermal] n=3745 cpu0-2 67.3/94.3 cpu3-6 77.8/97.0 cpu7 67.6/100.1 cpuss 67.6/93.5 gpu 64.3/80.9 modem 63.7/75.6 other 64.9/88.4 unnamed 63.7/77.6
+#slot 165 t=331s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=155 rpm=2460 min=943 max=2502 edges=33 span=195121 zero=0 polls=1599
+[thermal] n=3768 cpu0-2 78.8/94.3 cpu3-6 87.6/97.0 cpu7 95.0/100.1 cpuss 79.8/93.5 gpu 69.4/80.9 modem 64.9/75.6 other 71.2/88.4 unnamed 66.1/77.6
+#slot 166 t=333s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=156 rpm=2459 min=943 max=2502 edges=33 span=195199 zero=0 polls=1554
+[thermal] n=3791 cpu0-2 68.0/94.3 cpu3-6 78.2/97.0 cpu7 68.4/100.1 cpuss 68.8/93.5 gpu 65.1/80.9 modem 64.1/75.6 other 66.1/88.4 unnamed 64.5/77.6
+#slot 167 t=335s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=157 rpm=2461 min=943 max=2502 edges=33 span=194967 zero=0 polls=1599
+[thermal] n=3814 cpu0-2 66.1/94.3 cpu3-6 68.0/97.0 cpu7 76.6/100.1 cpuss 67.6/93.5 gpu 64.3/80.9 modem 64.1/75.6 other 65.3/88.4 unnamed 64.1/77.6
+#slot 168 t=337s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=158 rpm=2457 min=943 max=2502 edges=33 span=195305 zero=0 polls=1587
+[thermal] n=3837 cpu0-2 66.5/94.3 cpu3-6 75.5/97.0 cpu7 68.0/100.1 cpuss 67.3/93.5 gpu 63.9/80.9 modem 63.3/75.6 other 64.9/88.4 unnamed 63.3/77.6
+#slot 169 t=339s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=159 rpm=2455 min=943 max=2502 edges=33 span=195463 zero=0 polls=1589
+[thermal] n=3860 cpu0-2 66.9/94.3 cpu3-6 76.6/97.0 cpu7 67.3/100.1 cpuss 67.3/93.5 gpu 63.9/80.9 modem 63.3/75.6 other 64.9/88.4 unnamed 63.3/77.6
+#slot 170 t=341s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=160 rpm=2456 min=943 max=2502 edges=33 span=195392 zero=0 polls=1600
+[thermal] n=3883 cpu0-2 64.9/94.3 cpu3-6 66.9/97.0 cpu7 76.3/100.1 cpuss 67.3/93.5 gpu 63.5/80.9 modem 62.9/75.6 other 64.5/88.4 unnamed 63.3/77.6
+#slot 171 t=343s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=161 rpm=2451 min=943 max=2502 edges=33 span=195827 zero=0 polls=1583
+[thermal] n=3905 cpu0-2 66.1/94.3 cpu3-6 76.6/97.0 cpu7 67.3/100.1 cpuss 67.3/93.5 gpu 63.5/80.9 modem 63.3/75.6 other 65.3/88.4 unnamed 63.7/77.6
+#slot 172 t=345s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=162 rpm=2452 min=943 max=2502 edges=33 span=195718 zero=0 polls=1604
+[thermal] n=3928 cpu0-2 65.7/94.3 cpu3-6 76.3/97.0 cpu7 67.6/100.1 cpuss 66.9/93.5 gpu 63.5/80.9 modem 62.9/75.6 other 64.5/88.4 unnamed 63.7/77.6
+#slot 173 t=347s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=163 rpm=2452 min=943 max=2502 edges=33 span=195725 zero=0 polls=1590
+[thermal] n=3951 cpu0-2 83.2/94.3 cpu3-6 89.2/97.0 cpu7 94.6/100.1 cpuss 83.3/93.5 gpu 71.0/80.9 modem 65.3/75.6 other 75.2/88.4 unnamed 66.1/77.6
+#slot 174 t=349s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=164 rpm=2450 min=943 max=2502 edges=33 span=195877 zero=0 polls=1424
+[thermal] n=3974 cpu0-2 71.6/94.3 cpu3-6 80.2/97.0 cpu7 71.6/100.1 cpuss 72.3/93.5 gpu 66.3/80.9 modem 64.9/75.6 other 69.6/88.4 unnamed 65.7/77.6
+#slot 175 t=351s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=165 rpm=2451 min=943 max=2502 edges=32 span=189712 zero=0 polls=1601
+[thermal] n=3997 cpu0-2 67.3/94.3 cpu3-6 76.6/97.0 cpu7 68.8/100.1 cpuss 68.4/93.5 gpu 64.7/80.9 modem 64.1/75.6 other 65.7/88.4 unnamed 64.5/77.6
+#slot 176 t=353s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=166 rpm=2445 min=943 max=2502 edges=33 span=196261 zero=0 polls=1594
+[thermal] n=4020 cpu0-2 68.8/94.3 cpu3-6 78.2/97.0 cpu7 68.0/100.1 cpuss 67.6/93.5 gpu 64.3/80.9 modem 63.3/75.6 other 65.7/88.4 unnamed 64.1/77.6
+#slot 177 t=355s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=167 rpm=2449 min=943 max=2502 edges=33 span=195987 zero=0 polls=1590
+[thermal] n=4043 cpu0-2 65.7/94.3 cpu3-6 76.3/97.0 cpu7 67.3/100.1 cpuss 66.9/93.5 gpu 63.5/80.9 modem 62.9/75.6 other 64.5/88.4 unnamed 63.3/77.6
+#slot 178 t=357s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=168 rpm=2445 min=943 max=2502 edges=33 span=196314 zero=0 polls=1600
+[thermal] n=4066 cpu0-2 65.7/94.3 cpu3-6 75.9/97.0 cpu7 66.9/100.1 cpuss 66.9/93.5 gpu 63.1/80.9 modem 62.5/75.6 other 64.5/88.4 unnamed 63.3/77.6
+#slot 179 t=359s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=169 rpm=2445 min=943 max=2502 edges=32 span=190146 zero=0 polls=1596
+[thermal] n=4088 cpu0-2 65.3/94.3 cpu3-6 75.9/97.0 cpu7 67.3/100.1 cpuss 66.9/93.5 gpu 63.1/80.9 modem 62.5/75.6 other 64.5/88.4 unnamed 62.9/77.6
+#slot 180 t=361s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=170 rpm=2442 min=943 max=2502 edges=32 span=190344 zero=0 polls=1598
+[thermal] n=4111 cpu0-2 64.9/94.3 cpu3-6 75.9/97.0 cpu7 66.5/100.1 cpuss 66.5/93.5 gpu 63.1/80.9 modem 62.5/75.6 other 64.1/88.4 unnamed 62.5/77.6
+#slot 181 t=363s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=171 rpm=2441 min=943 max=2502 edges=33 span=196622 zero=0 polls=1597
+[thermal] n=4134 cpu0-2 66.1/94.3 cpu3-6 77.0/97.0 cpu7 67.6/100.1 cpuss 67.3/93.5 gpu 63.9/80.9 modem 62.9/75.6 other 64.9/88.4 unnamed 63.7/77.6
+#slot 182 t=365s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=172 rpm=2442 min=943 max=2502 edges=33 span=196492 zero=0 polls=1593
+[thermal] n=4157 cpu0-2 65.3/94.3 cpu3-6 75.5/97.0 cpu7 66.5/100.1 cpuss 66.5/93.5 gpu 63.1/80.9 modem 62.9/75.6 other 64.5/88.4 unnamed 62.5/77.6
+#slot 183 t=367s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=173 rpm=2436 min=943 max=2502 edges=32 span=190829 zero=0 polls=1599
+[thermal] n=4180 cpu0-2 64.5/94.3 cpu3-6 74.7/97.0 cpu7 66.5/100.1 cpuss 66.9/93.5 gpu 62.7/80.9 modem 62.1/75.6 other 64.1/88.4 unnamed 62.5/77.6
+#slot 184 t=369s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=174 rpm=2440 min=943 max=2502 edges=32 span=190513 zero=0 polls=1592
+[thermal] n=4203 cpu0-2 69.6/94.3 cpu3-6 79.8/97.0 cpu7 72.7/100.1 cpuss 69.6/93.5 gpu 63.5/80.9 modem 62.5/75.6 other 64.9/88.4 unnamed 62.5/77.6
+#slot 185 t=371s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=175 rpm=2429 min=943 max=2502 edges=33 span=197587 zero=0 polls=1584
+[thermal] n=4226 cpu0-2 64.9/94.3 cpu3-6 74.3/97.0 cpu7 66.5/100.1 cpuss 66.1/93.5 gpu 62.7/80.9 modem 62.1/75.6 other 63.7/88.4 unnamed 62.5/77.6
+#slot 186 t=373s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=176 rpm=2438 min=943 max=2502 edges=32 span=190713 zero=0 polls=1598
+[thermal] n=4248 cpu0-2 66.5/94.3 cpu3-6 77.4/97.0 cpu7 68.0/100.1 cpuss 67.6/93.5 gpu 63.5/80.9 modem 62.1/75.6 other 64.9/88.4 unnamed 62.9/77.6
+#slot 187 t=375s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=177 rpm=2430 min=943 max=2502 edges=33 span=197500 zero=0 polls=1596
+[thermal] n=4271 cpu0-2 64.9/94.3 cpu3-6 66.5/97.0 cpu7 75.1/100.1 cpuss 66.5/93.5 gpu 62.7/80.9 modem 62.1/75.6 other 63.7/88.4 unnamed 62.5/77.6
+#slot 188 t=377s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=178 rpm=2432 min=943 max=2502 edges=33 span=197356 zero=0 polls=1596
+[thermal] n=4294 cpu0-2 64.1/94.3 cpu3-6 74.7/97.0 cpu7 65.7/100.1 cpuss 65.7/93.5 gpu 62.3/80.9 modem 61.7/75.6 other 63.3/88.4 unnamed 62.1/77.6
+#slot 189 t=379s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=179 rpm=2425 min=943 max=2502 edges=32 span=191733 zero=0 polls=1603
+[thermal] n=4317 cpu0-2 64.5/94.3 cpu3-6 66.1/97.0 cpu7 75.1/100.1 cpuss 65.3/93.5 gpu 61.9/80.9 modem 61.3/75.6 other 63.3/88.4 unnamed 62.1/77.6
+#slot 190 t=381s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=180 rpm=2430 min=943 max=2502 edges=33 span=197530 zero=0 polls=1596
+[thermal] n=4340 cpu0-2 65.3/94.3 cpu3-6 75.1/97.0 cpu7 65.7/100.1 cpuss 65.7/93.5 gpu 61.9/80.9 modem 61.7/75.6 other 63.3/88.4 unnamed 62.1/77.6
+#slot 191 t=383s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=181 rpm=2427 min=943 max=2502 edges=33 span=197749 zero=0 polls=1597
+[thermal] n=4363 cpu0-2 70.8/94.3 cpu3-6 80.2/97.0 cpu7 84.5/100.1 cpuss 72.0/93.5 gpu 63.9/80.9 modem 61.7/75.6 other 64.9/88.4 unnamed 62.5/77.6
+#slot 192 t=385s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=182 rpm=2421 min=943 max=2502 edges=33 span=198224 zero=0 polls=1471
+[thermal] n=4386 cpu0-2 64.5/94.3 cpu3-6 75.1/97.0 cpu7 65.7/100.1 cpuss 66.1/93.5 gpu 62.3/80.9 modem 61.7/75.6 other 63.7/88.4 unnamed 62.5/77.6
+#slot 193 t=387s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=183 rpm=2425 min=943 max=2502 edges=32 span=191690 zero=0 polls=1452
+[thermal] n=4408 cpu0-2 65.3/94.3 cpu3-6 75.9/97.0 cpu7 66.9/100.1 cpuss 66.5/93.5 gpu 62.7/80.9 modem 61.7/75.6 other 64.1/88.4 unnamed 62.1/77.6
+#slot 194 t=389s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=184 rpm=2422 min=943 max=2502 edges=33 span=198137 zero=0 polls=1449
+[thermal] n=4431 cpu0-2 64.5/94.3 cpu3-6 73.9/97.0 cpu7 66.1/100.1 cpuss 66.1/93.5 gpu 61.9/80.9 modem 61.7/75.6 other 63.3/88.4 unnamed 62.1/77.6
+#slot 195 t=391s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=185 rpm=2426 min=943 max=2502 edges=32 span=191623 zero=0 polls=1454
+[thermal] n=4454 cpu0-2 65.3/94.3 cpu3-6 75.5/97.0 cpu7 68.0/100.1 cpuss 66.1/93.5 gpu 62.3/80.9 modem 61.7/75.6 other 63.3/88.4 unnamed 62.1/77.6
+#slot 196 t=393s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=186 rpm=2424 min=943 max=2502 edges=32 span=191772 zero=0 polls=1451
+[thermal] n=4476 cpu0-2 63.7/94.3 cpu3-6 65.3/97.0 cpu7 74.7/100.1 cpuss 65.7/93.5 gpu 61.9/80.9 modem 60.9/75.6 other 63.3/88.4 unnamed 61.3/77.6
+#slot 197 t=395s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=187 rpm=2413 min=943 max=2502 edges=33 span=198844 zero=0 polls=1450
+[thermal] n=4499 cpu0-2 64.5/94.3 cpu3-6 73.5/97.0 cpu7 65.7/100.1 cpuss 65.7/93.5 gpu 61.9/80.9 modem 61.3/75.6 other 63.3/88.4 unnamed 61.7/77.6
+#slot 198 t=397s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=188 rpm=2422 min=943 max=2502 edges=32 span=191959 zero=0 polls=1447
+[thermal] n=4522 cpu0-2 63.7/94.3 cpu3-6 74.3/97.0 cpu7 64.9/100.1 cpuss 64.9/93.5 gpu 61.5/80.9 modem 60.9/75.6 other 62.9/88.4 unnamed 61.3/77.6
+#slot 199 t=399s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=189 rpm=2416 min=943 max=2502 edges=32 span=192408 zero=0 polls=1458
+[thermal] n=4544 cpu0-2 64.9/94.3 cpu3-6 75.5/97.0 cpu7 64.9/100.1 cpuss 64.9/93.5 gpu 61.1/80.9 modem 60.9/75.6 other 62.5/88.4 unnamed 61.3/77.6
+#slot 200 t=401s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=190 rpm=2419 min=943 max=2502 edges=33 span=198424 zero=0 polls=1451
+[thermal] n=4567 cpu0-2 63.3/94.3 cpu3-6 65.3/97.0 cpu7 73.5/100.1 cpuss 64.9/93.5 gpu 61.5/80.9 modem 60.5/75.6 other 62.5/88.4 unnamed 60.9/77.6
+#slot 201 t=403s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=191 rpm=2414 min=943 max=2502 edges=32 span=192566 zero=0 polls=1451
+[thermal] n=4590 cpu0-2 64.5/94.3 cpu3-6 65.7/97.0 cpu7 74.7/100.1 cpuss 65.7/93.5 gpu 61.5/80.9 modem 60.5/75.6 other 63.7/88.4 unnamed 61.3/77.6
+#slot 202 t=405s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=192 rpm=2414 min=943 max=2502 edges=32 span=192557 zero=0 polls=1457
+[thermal] n=4613 cpu0-2 65.3/94.3 cpu3-6 75.5/97.0 cpu7 65.3/100.1 cpuss 66.1/93.5 gpu 61.9/80.9 modem 60.9/75.6 other 62.5/88.4 unnamed 61.3/77.6
+#slot 203 t=407s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=194 rpm=2415 min=943 max=2502 edges=32 span=192525 zero=0 polls=1446
+[thermal] n=4635 cpu0-2 63.3/94.3 cpu3-6 64.9/97.0 cpu7 73.5/100.1 cpuss 65.3/93.5 gpu 61.9/80.9 modem 60.9/75.6 other 61.9/88.4 unnamed 61.3/77.6
+#slot 204 t=409s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=195 rpm=2410 min=943 max=2502 edges=32 span=192909 zero=0 polls=1463
+[thermal] n=4658 cpu0-2 64.1/94.3 cpu3-6 73.9/97.0 cpu7 64.9/100.1 cpuss 64.5/93.5 gpu 60.7/80.9 modem 60.5/75.6 other 62.5/88.4 unnamed 60.9/77.6
+#slot 205 t=411s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=196 rpm=2410 min=943 max=2502 edges=32 span=192928 zero=0 polls=1458
+[thermal] n=4681 cpu0-2 62.5/94.3 cpu3-6 72.3/97.0 cpu7 64.5/100.1 cpuss 64.5/93.5 gpu 61.5/80.9 modem 60.5/75.6 other 62.1/88.4 unnamed 60.9/77.6
+#slot 206 t=413s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=197 rpm=2412 min=943 max=2502 edges=32 span=192744 zero=0 polls=1452
+[thermal] n=4703 cpu0-2 62.9/94.3 cpu3-6 73.5/97.0 cpu7 64.1/100.1 cpuss 64.5/93.5 gpu 60.7/80.9 modem 60.5/75.6 other 62.1/88.4 unnamed 60.5/77.6
+#slot 207 t=415s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=198 rpm=2411 min=943 max=2502 edges=32 span=192839 zero=0 polls=1453
+[thermal] n=4726 cpu0-2 63.3/94.3 cpu3-6 73.5/97.0 cpu7 65.3/100.1 cpuss 65.3/93.5 gpu 61.1/80.9 modem 60.5/75.6 other 62.2/88.4 unnamed 61.3/77.6
+#slot 208 t=417s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=199 rpm=2406 min=943 max=2502 edges=32 span=193228 zero=0 polls=1454
+[thermal] n=4749 cpu0-2 62.9/94.3 cpu3-6 72.0/97.0 cpu7 64.5/100.1 cpuss 64.5/93.5 gpu 60.7/80.9 modem 60.5/75.6 other 62.1/88.4 unnamed 60.5/77.6
+#slot 209 t=419s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=200 rpm=2408 min=943 max=2502 edges=32 span=193098 zero=0 polls=1448
+[thermal] n=4772 cpu0-2 62.5/94.3 cpu3-6 72.7/97.0 cpu7 64.9/100.1 cpuss 64.1/93.5 gpu 60.3/80.9 modem 60.1/75.6 other 61.7/88.4 unnamed 60.1/77.6
+#slot 210 t=421s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=201 rpm=2401 min=943 max=2502 edges=32 span=193599 zero=0 polls=1452
+[thermal] n=4794 cpu0-2 63.7/94.3 cpu3-6 74.3/97.0 cpu7 63.7/100.1 cpuss 63.7/93.5 gpu 60.7/80.9 modem 60.1/75.6 other 61.7/88.4 unnamed 60.1/77.6
+#slot 211 t=423s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=202 rpm=2399 min=943 max=2502 edges=32 span=193766 zero=0 polls=1450
+[thermal] n=4817 cpu0-2 62.5/94.3 cpu3-6 72.3/97.0 cpu7 64.1/100.1 cpuss 64.1/93.5 gpu 60.7/80.9 modem 60.1/75.6 other 61.7/88.4 unnamed 60.5/77.6
+#slot 212 t=425s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=203 rpm=2397 min=943 max=2502 edges=32 span=193977 zero=0 polls=1451
+[thermal] n=4840 cpu0-2 64.5/94.3 cpu3-6 66.1/97.0 cpu7 74.7/100.1 cpuss 66.5/93.5 gpu 61.5/80.9 modem 60.5/75.6 other 62.9/88.4 unnamed 60.9/77.6
+#slot 213 t=427s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=204 rpm=2397 min=943 max=2502 edges=32 span=193964 zero=0 polls=1458
+[thermal] n=4862 cpu0-2 62.5/94.3 cpu3-6 72.7/97.0 cpu7 63.7/100.1 cpuss 64.5/93.5 gpu 60.7/80.9 modem 60.1/75.6 other 61.7/88.4 unnamed 60.5/77.6
+#slot 214 t=429s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=205 rpm=2404 min=943 max=2502 edges=32 span=193393 zero=0 polls=1454
+[thermal] n=4885 cpu0-2 62.5/94.3 cpu3-6 63.3/97.0 cpu7 72.3/100.1 cpuss 64.1/93.5 gpu 60.3/80.9 modem 60.1/75.6 other 61.3/88.4 unnamed 60.5/77.6
+#slot 215 t=431s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=206 rpm=2401 min=943 max=2502 edges=32 span=193598 zero=0 polls=1450
+[thermal] n=4908 cpu0-2 62.1/94.3 cpu3-6 72.0/97.0 cpu7 64.1/100.1 cpuss 63.7/93.5 gpu 60.3/80.9 modem 59.7/75.6 other 61.3/88.4 unnamed 60.1/77.6
+#slot 216 t=433s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=207 rpm=2399 min=943 max=2502 edges=32 span=193775 zero=0 polls=1454
+[thermal] n=4931 cpu0-2 62.5/94.3 cpu3-6 63.3/97.0 cpu7 72.7/100.1 cpuss 63.7/93.5 gpu 60.7/80.9 modem 59.3/75.6 other 61.7/88.4 unnamed 60.1/77.6
+#slot 217 t=435s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=208 rpm=2403 min=943 max=2502 edges=32 span=193439 zero=0 polls=1454
+[thermal] n=4953 cpu0-2 67.7/94.3 cpu3-6 78.6/97.0 cpu7 81.7/100.1 cpuss 69.6/93.5 gpu 61.5/80.9 modem 59.7/75.6 other 62.1/88.4 unnamed 60.1/77.6
+#slot 218 t=437s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=209 rpm=2397 min=943 max=2502 edges=32 span=193936 zero=0 polls=1457
+[thermal] n=4976 cpu0-2 64.5/94.3 cpu3-6 74.3/97.0 cpu7 64.1/100.1 cpuss 64.5/93.5 gpu 60.7/80.9 modem 59.7/75.6 other 61.7/88.4 unnamed 59.7/77.6
+#slot 219 t=439s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=210 rpm=2394 min=943 max=2502 edges=31 span=187938 zero=0 polls=1451
+[thermal] n=4999 cpu0-2 61.7/94.3 cpu3-6 63.3/97.0 cpu7 73.1/100.1 cpuss 63.7/93.5 gpu 59.9/80.9 modem 59.7/75.6 other 61.0/88.4 unnamed 59.3/77.6
+#slot 220 t=441s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=211 rpm=2396 min=943 max=2502 edges=32 span=194006 zero=0 polls=1457
+[thermal] n=5021 cpu0-2 63.3/94.3 cpu3-6 73.1/97.0 cpu7 63.0/100.1 cpuss 63.7/93.5 gpu 59.9/80.9 modem 59.7/75.6 other 61.0/88.4 unnamed 60.1/77.6
+#slot 221 t=443s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=212 rpm=2392 min=943 max=2502 edges=32 span=194352 zero=0 polls=1451
+[thermal] n=5044 cpu0-2 61.7/94.3 cpu3-6 72.3/97.0 cpu7 63.3/100.1 cpuss 63.7/93.5 gpu 60.3/80.9 modem 59.7/75.6 other 61.3/88.4 unnamed 59.7/77.6
+#slot 222 t=445s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=213 rpm=2395 min=943 max=2502 edges=32 span=194130 zero=0 polls=1453
+[thermal] n=5067 cpu0-2 61.7/94.3 cpu3-6 71.6/97.0 cpu7 63.3/100.1 cpuss 63.3/93.5 gpu 60.3/80.9 modem 59.3/75.6 other 60.9/88.4 unnamed 59.7/77.6
+#slot 223 t=447s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=214 rpm=2390 min=943 max=2502 edges=32 span=194515 zero=0 polls=1456
+[thermal] n=5090 cpu0-2 63.7/94.3 cpu3-6 73.1/97.0 cpu7 63.3/100.1 cpuss 63.7/93.5 gpu 59.9/80.9 modem 59.7/75.6 other 61.3/88.4 unnamed 60.1/77.6
+#slot 224 t=449s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=215 rpm=2388 min=943 max=2502 edges=32 span=194688 zero=0 polls=1449
+[thermal] n=5112 cpu0-2 61.7/94.3 cpu3-6 62.6/97.0 cpu7 72.0/100.1 cpuss 63.0/93.5 gpu 59.9/80.9 modem 59.3/75.6 other 60.9/88.4 unnamed 59.3/77.6
+#slot 225 t=451s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=216 rpm=2393 min=943 max=2502 edges=32 span=194286 zero=0 polls=1453
+[thermal] n=5135 cpu0-2 62.9/94.3 cpu3-6 72.7/97.0 cpu7 63.0/100.1 cpuss 63.0/93.5 gpu 59.6/80.9 modem 59.3/75.6 other 60.9/88.4 unnamed 59.7/77.6
+#slot 226 t=453s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=217 rpm=2391 min=943 max=2502 edges=32 span=194423 zero=0 polls=1458
+[thermal] n=5159 cpu0-2 61.3/94.3 cpu3-6 63.0/97.0 cpu7 72.3/100.1 cpuss 63.0/93.5 gpu 59.6/80.9 modem 58.9/75.6 other 60.5/88.4 unnamed 59.7/77.6
+#slot 227 t=455s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=218 rpm=2390 min=943 max=2502 edges=32 span=194557 zero=0 polls=1455
+[thermal] n=5181 cpu0-2 62.5/94.3 cpu3-6 73.1/97.0 cpu7 63.0/100.1 cpuss 63.3/93.5 gpu 59.6/80.9 modem 59.3/75.6 other 60.9/88.4 unnamed 59.3/77.6
+#slot 228 t=457s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=219 rpm=2386 min=943 max=2502 edges=32 span=194837 zero=0 polls=1451
+[thermal] n=5204 cpu0-2 62.5/94.3 cpu3-6 72.0/97.0 cpu7 63.7/100.1 cpuss 64.1/93.5 gpu 59.9/80.9 modem 59.3/75.6 other 61.3/88.4 unnamed 59.3/77.6
+#slot 229 t=459s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=220 rpm=2386 min=943 max=2502 edges=32 span=194808 zero=0 polls=1461
+[thermal] n=5227 cpu0-2 61.7/94.3 cpu3-6 62.6/97.0 cpu7 71.6/100.1 cpuss 62.6/93.5 gpu 59.6/80.9 modem 59.3/75.6 other 60.9/88.4 unnamed 59.3/77.6
+#slot 230 t=461s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=221 rpm=2380 min=943 max=2502 edges=32 span=195370 zero=0 polls=1451
+[thermal] n=5250 cpu0-2 61.3/94.3 cpu3-6 71.6/97.0 cpu7 62.6/100.1 cpuss 63.0/93.5 gpu 59.6/80.9 modem 58.9/75.6 other 60.9/88.4 unnamed 59.3/77.6
+#slot 231 t=463s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=222 rpm=2381 min=943 max=2502 edges=31 span=188964 zero=0 polls=1454
+[thermal] n=5272 cpu0-2 62.9/94.3 cpu3-6 72.7/97.0 cpu7 62.6/100.1 cpuss 63.0/93.5 gpu 59.2/80.9 modem 58.9/75.6 other 60.5/88.4 unnamed 59.3/77.6
+#slot 232 t=465s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=223 rpm=2386 min=943 max=2502 edges=32 span=194879 zero=0 polls=1459
+[thermal] n=5295 cpu0-2 62.1/94.3 cpu3-6 72.3/97.0 cpu7 62.2/100.1 cpuss 63.0/93.5 gpu 59.2/80.9 modem 58.5/75.6 other 60.1/88.4 unnamed 58.9/77.6
+#slot 233 t=467s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=224 rpm=2376 min=943 max=2502 edges=32 span=195636 zero=0 polls=1452
+[thermal] n=5318 cpu0-2 62.5/94.3 cpu3-6 70.8/97.0 cpu7 63.0/100.1 cpuss 63.7/93.5 gpu 59.6/80.9 modem 59.3/75.6 other 60.9/88.4 unnamed 59.7/77.6
+#slot 234 t=469s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=225 rpm=2385 min=943 max=2502 edges=31 span=188629 zero=0 polls=1448
+[thermal] n=5340 cpu0-2 60.9/94.3 cpu3-6 71.2/97.0 cpu7 62.6/100.1 cpuss 62.6/93.5 gpu 59.6/80.9 modem 58.9/75.6 other 60.5/88.4 unnamed 58.9/77.6
+#slot 235 t=471s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=226 rpm=2386 min=943 max=2502 edges=32 span=194862 zero=0 polls=1449
+[thermal] n=5363 cpu0-2 60.5/94.3 cpu3-6 70.8/97.0 cpu7 62.2/100.1 cpuss 62.6/93.5 gpu 59.9/80.9 modem 58.5/75.6 other 60.1/88.4 unnamed 58.5/77.6
+#slot 236 t=473s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=227 rpm=2382 min=943 max=2502 edges=32 span=195199 zero=0 polls=1451
+[thermal] n=5386 cpu0-2 60.9/94.3 cpu3-6 61.8/97.0 cpu7 70.8/100.1 cpuss 62.2/93.5 gpu 58.8/80.9 modem 58.5/75.6 other 60.1/88.4 unnamed 58.9/77.6
+#slot 237 t=475s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=228 rpm=2378 min=943 max=2502 edges=32 span=195481 zero=0 polls=1450
+[thermal] n=5409 cpu0-2 60.5/94.3 cpu3-6 62.2/97.0 cpu7 71.6/100.1 cpuss 62.6/93.5 gpu 59.6/80.9 modem 58.5/75.6 other 59.8/88.4 unnamed 58.9/77.6
+#slot 238 t=477s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=229 rpm=2376 min=943 max=2502 edges=32 span=195706 zero=0 polls=1407
+[thermal] n=5431 cpu0-2 62.9/94.3 cpu3-6 72.0/97.0 cpu7 64.1/100.1 cpuss 64.5/93.5 gpu 60.7/80.9 modem 58.9/75.6 other 60.9/88.4 unnamed 59.7/77.6
+#slot 239 t=479s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=230 rpm=2375 min=943 max=2502 edges=32 span=195716 zero=0 polls=1449
+[thermal] n=5454 cpu0-2 61.3/94.3 cpu3-6 70.8/97.0 cpu7 62.6/100.1 cpuss 62.6/93.5 gpu 59.6/80.9 modem 58.9/75.6 other 60.5/88.4 unnamed 59.3/77.6
+#slot 240 t=481s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=231 rpm=2371 min=943 max=2502 edges=31 span=189741 zero=0 polls=1450
+[thermal] n=5477 cpu0-2 62.1/94.3 cpu3-6 72.3/97.0 cpu7 62.6/100.1 cpuss 62.2/93.5 gpu 58.8/80.9 modem 58.9/75.6 other 59.8/88.4 unnamed 58.9/77.6
+#slot 241 t=483s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=232 rpm=2367 min=943 max=2502 edges=32 span=196370 zero=0 polls=1464
+[thermal] n=5499 cpu0-2 65.3/94.3 cpu3-6 73.9/97.0 cpu7 63.3/100.1 cpuss 63.7/93.5 gpu 59.6/80.9 modem 58.9/75.6 other 60.9/88.4 unnamed 59.3/77.6
+#slot 242 t=485s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=233 rpm=2374 min=943 max=2502 edges=32 span=195844 zero=0 polls=1447
+[thermal] n=5522 cpu0-2 60.9/94.3 cpu3-6 71.2/97.0 cpu7 63.0/100.1 cpuss 63.0/93.5 gpu 59.2/80.9 modem 58.1/75.6 other 60.2/88.4 unnamed 58.5/77.6
+#slot 243 t=487s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=234 rpm=2377 min=943 max=2502 edges=32 span=195571 zero=0 polls=1455
+[thermal] n=5545 cpu0-2 65.3/94.3 cpu3-6 76.6/97.0 cpu7 82.5/100.1 cpuss 65.7/93.5 gpu 59.9/80.9 modem 58.5/75.6 other 60.5/88.4 unnamed 58.9/77.6
+#slot 244 t=489s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=235 rpm=2375 min=943 max=2502 edges=32 span=195756 zero=0 polls=1447
+[thermal] n=5568 cpu0-2 60.9/94.3 cpu3-6 71.6/97.0 cpu7 62.2/100.1 cpuss 62.6/93.5 gpu 58.8/80.9 modem 58.5/75.6 other 59.8/88.4 unnamed 58.9/77.6
+#slot 245 t=491s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=236 rpm=2375 min=943 max=2502 edges=31 span=189428 zero=0 polls=1451
+[thermal] n=5590 cpu0-2 60.1/94.3 cpu3-6 71.2/97.0 cpu7 62.2/100.1 cpuss 62.2/93.5 gpu 58.8/80.9 modem 58.1/75.6 other 59.7/88.4 unnamed 58.5/77.6
+#slot 246 t=493s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=237 rpm=2368 min=943 max=2502 edges=31 span=190004 zero=0 polls=1457
+[thermal] n=5613 cpu0-2 60.5/94.3 cpu3-6 70.4/97.0 cpu7 62.2/100.1 cpuss 62.2/93.5 gpu 58.8/80.9 modem 58.5/75.6 other 59.3/88.4 unnamed 58.5/77.6
+#slot 247 t=495s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=238 rpm=2365 min=943 max=2502 edges=31 span=190220 zero=0 polls=1452
+[thermal] n=5636 cpu0-2 62.1/94.3 cpu3-6 70.8/97.0 cpu7 61.8/100.1 cpuss 61.8/93.5 gpu 58.4/80.9 modem 58.1/75.6 other 59.7/88.4 unnamed 58.5/77.6
+#slot 248 t=497s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=239 rpm=2372 min=943 max=2502 edges=31 span=189681 zero=0 polls=1453
+[thermal] n=5658 cpu0-2 60.5/94.3 cpu3-6 69.6/97.0 cpu7 62.2/100.1 cpuss 61.8/93.5 gpu 58.8/80.9 modem 58.5/75.6 other 59.7/88.4 unnamed 58.5/77.6
+#slot 249 t=499s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=240 rpm=2371 min=943 max=2502 edges=31 span=189766 zero=0 polls=1456
+[thermal] n=5681 cpu0-2 60.5/94.3 cpu3-6 71.6/97.0 cpu7 62.2/100.1 cpuss 62.6/93.5 gpu 59.2/80.9 modem 58.5/75.6 other 60.1/88.4 unnamed 58.9/77.6
+#slot 250 t=501s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=241 rpm=2372 min=943 max=2502 edges=31 span=189648 zero=0 polls=1457
+[thermal] n=5704 cpu0-2 60.5/94.3 cpu3-6 69.6/97.0 cpu7 61.8/100.1 cpuss 61.8/93.5 gpu 58.8/80.9 modem 58.1/75.6 other 59.7/88.4 unnamed 58.5/77.6
+#slot 251 t=503s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=242 rpm=2362 min=943 max=2502 edges=31 span=190477 zero=0 polls=1452
+[thermal] n=5727 cpu0-2 61.7/94.3 cpu3-6 72.0/97.0 cpu7 61.8/100.1 cpuss 61.8/93.5 gpu 58.8/80.9 modem 58.1/75.6 other 59.7/88.4 unnamed 58.5/77.6
+#slot 252 t=505s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=243 rpm=2371 min=943 max=2502 edges=32 span=196104 zero=0 polls=1454
+[thermal] n=5749 cpu0-2 61.7/94.3 cpu3-6 72.0/97.0 cpu7 61.4/100.1 cpuss 62.2/93.5 gpu 58.8/80.9 modem 58.1/75.6 other 59.7/88.4 unnamed 58.5/77.6
+#slot 253 t=507s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=244 rpm=2365 min=943 max=2502 edges=32 span=196592 zero=0 polls=1454
+[thermal] n=5772 cpu0-2 60.1/94.3 cpu3-6 69.6/97.0 cpu7 61.4/100.1 cpuss 61.4/93.5 gpu 58.4/80.9 modem 58.1/75.6 other 58.9/88.4 unnamed 58.1/77.6
+#slot 254 t=509s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=245 rpm=2359 min=943 max=2502 edges=32 span=197043 zero=0 polls=1451
+[thermal] n=5795 cpu0-2 61.7/94.3 cpu3-6 71.6/97.0 cpu7 61.8/100.1 cpuss 62.6/93.5 gpu 58.4/80.9 modem 58.1/75.6 other 59.7/88.4 unnamed 58.9/77.6
+#slot 255 t=511s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=246 rpm=2365 min=943 max=2502 edges=32 span=196574 zero=0 polls=1449
+[thermal] n=5817 cpu0-2 61.7/94.3 cpu3-6 72.0/97.0 cpu7 61.8/100.1 cpuss 61.8/93.5 gpu 58.0/80.9 modem 58.1/75.6 other 59.3/88.4 unnamed 58.1/77.6
+#slot 256 t=513s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=247 rpm=2360 min=943 max=2502 edges=32 span=196959 zero=0 polls=1455
+[thermal] n=5840 cpu0-2 59.7/94.3 cpu3-6 69.2/97.0 cpu7 61.8/100.1 cpuss 61.8/93.5 gpu 58.0/80.9 modem 57.7/75.6 other 59.3/88.4 unnamed 58.1/77.6
+#slot 257 t=515s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=248 rpm=2358 min=943 max=2502 edges=32 span=197173 zero=0 polls=1448
+[thermal] n=5863 cpu0-2 61.3/94.3 cpu3-6 71.2/97.0 cpu7 61.0/100.1 cpuss 61.0/93.5 gpu 58.4/80.9 modem 57.7/75.6 other 58.9/88.4 unnamed 57.7/77.6
+#slot 258 t=517s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=249 rpm=2364 min=943 max=2502 edges=31 span=190290 zero=0 polls=1455
+[thermal] n=5886 cpu0-2 59.7/94.3 cpu3-6 69.6/97.0 cpu7 61.4/100.1 cpuss 61.4/93.5 gpu 58.4/80.9 modem 57.3/75.6 other 59.0/88.4 unnamed 57.7/77.6
+#slot 259 t=519s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=250 rpm=2363 min=943 max=2502 edges=31 span=190388 zero=0 polls=1452
+[thermal] n=5908 cpu0-2 62.1/94.3 cpu3-6 72.3/97.0 cpu7 62.6/100.1 cpuss 62.6/93.5 gpu 58.8/80.9 modem 57.7/75.6 other 60.1/88.4 unnamed 58.9/77.6
+#slot 260 t=521s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=251 rpm=2355 min=943 max=2502 edges=32 span=197415 zero=0 polls=1453
+[thermal] n=5931 cpu0-2 61.3/94.3 cpu3-6 71.2/97.0 cpu7 61.0/100.1 cpuss 61.8/93.5 gpu 58.0/80.9 modem 57.7/75.6 other 59.3/88.4 unnamed 58.1/77.6
+#slot 261 t=523s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=252 rpm=2360 min=943 max=2502 edges=31 span=190638 zero=0 polls=1450
+[thermal] n=5954 cpu0-2 60.1/94.3 cpu3-6 70.4/97.0 cpu7 61.4/100.1 cpuss 61.4/93.5 gpu 58.4/80.9 modem 57.3/75.6 other 59.3/88.4 unnamed 57.7/77.6
+#slot 262 t=525s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=253 rpm=2360 min=943 max=2502 edges=31 span=190610 zero=0 polls=1461
+[thermal] n=5977 cpu0-2 59.7/94.3 cpu3-6 68.8/97.0 cpu7 61.0/100.1 cpuss 61.4/93.5 gpu 58.0/80.9 modem 57.3/75.6 other 58.9/88.4 unnamed 57.7/77.6
+#slot 263 t=527s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=254 rpm=2354 min=943 max=2502 edges=32 span=197516 zero=0 polls=1459
+[thermal] n=5999 cpu0-2 59.3/94.3 cpu3-6 61.0/97.0 cpu7 70.0/100.1 cpuss 61.4/93.5 gpu 58.0/80.9 modem 57.7/75.6 other 59.3/88.4 unnamed 57.7/77.6
+#slot 264 t=529s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=255 rpm=2356 min=943 max=2502 edges=31 span=190944 zero=0 polls=1396
+[thermal] n=6022 cpu0-2 63.3/94.3 cpu3-6 72.7/97.0 cpu7 63.3/100.1 cpuss 63.3/93.5 gpu 58.8/80.9 modem 57.3/75.6 other 60.1/88.4 unnamed 58.1/77.6
+#slot 265 t=531s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=256 rpm=2357 min=943 max=2502 edges=31 span=190855 zero=0 polls=1454
+[thermal] n=6045 cpu0-2 60.9/94.3 cpu3-6 71.6/97.0 cpu7 61.4/100.1 cpuss 61.8/93.5 gpu 57.6/80.9 modem 57.7/75.6 other 59.3/88.4 unnamed 58.1/77.6
+#slot 266 t=533s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=257 rpm=2355 min=943 max=2502 edges=32 span=197413 zero=0 polls=1453
+[thermal] n=6067 cpu0-2 59.7/94.3 cpu3-6 69.2/97.0 cpu7 61.0/100.1 cpuss 61.4/93.5 gpu 57.6/80.9 modem 57.3/75.6 other 58.9/88.4 unnamed 57.7/77.6
+#slot 267 t=535s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=258 rpm=2358 min=943 max=2502 edges=32 span=197186 zero=0 polls=1449
+[thermal] n=6090 cpu0-2 60.5/94.3 cpu3-6 70.8/97.0 cpu7 60.6/100.1 cpuss 61.0/93.5 gpu 58.0/80.9 modem 57.3/75.6 other 58.9/88.4 unnamed 57.7/77.6
+#slot 268 t=537s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=259 rpm=2358 min=943 max=2502 edges=31 span=190783 zero=0 polls=1457
+[thermal] n=6113 cpu0-2 59.3/94.3 cpu3-6 69.2/97.0 cpu7 61.0/100.1 cpuss 61.0/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.9/88.4 unnamed 57.3/77.6
+#slot 269 t=539s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=260 rpm=2348 min=943 max=2502 edges=32 span=198031 zero=0 polls=1454
+[thermal] n=6136 cpu0-2 68.0/94.3 cpu3-6 73.9/97.0 cpu7 79.8/100.1 cpuss 68.8/93.5 gpu 60.3/80.9 modem 57.7/75.6 other 62.5/88.4 unnamed 58.5/77.6
+#slot 270 t=541s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=261 rpm=2352 min=943 max=2502 edges=31 span=191293 zero=0 polls=1455
+[thermal] n=6158 cpu0-2 59.7/94.3 cpu3-6 68.8/97.0 cpu7 61.0/100.1 cpuss 61.0/93.5 gpu 58.4/80.9 modem 57.3/75.6 other 59.0/88.4 unnamed 57.3/77.6
+#slot 271 t=543s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=262 rpm=2358 min=943 max=2502 edges=32 span=197140 zero=0 polls=1449
+[thermal] n=6181 cpu0-2 61.3/94.3 cpu3-6 70.8/97.0 cpu7 61.0/100.1 cpuss 61.0/93.5 gpu 57.6/80.9 modem 57.3/75.6 other 58.9/88.4 unnamed 57.7/77.6
+#slot 272 t=545s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=263 rpm=2353 min=943 max=2502 edges=31 span=191219 zero=0 polls=1451
+[thermal] n=6204 cpu0-2 59.3/94.3 cpu3-6 68.8/97.0 cpu7 60.6/100.1 cpuss 60.6/93.5 gpu 57.2/80.9 modem 57.7/75.6 other 58.9/88.4 unnamed 57.3/77.6
+#slot 273 t=547s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=264 rpm=2355 min=943 max=2502 edges=31 span=191073 zero=0 polls=1461
+[thermal] n=6226 cpu0-2 59.3/94.3 cpu3-6 68.8/97.0 cpu7 60.2/100.1 cpuss 61.0/93.5 gpu 57.6/80.9 modem 57.3/75.6 other 58.9/88.4 unnamed 57.3/77.6
+#slot 274 t=549s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=265 rpm=2351 min=943 max=2502 edges=31 span=191389 zero=0 polls=1455
+[thermal] n=6249 cpu0-2 60.1/94.3 cpu3-6 70.8/97.0 cpu7 60.6/100.1 cpuss 60.6/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.1/88.4 unnamed 57.3/77.6
+#slot 275 t=551s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=266 rpm=2351 min=943 max=2502 edges=32 span=197773 zero=0 polls=1447
+[thermal] n=6272 cpu0-2 60.5/94.3 cpu3-6 69.2/97.0 cpu7 61.4/100.1 cpuss 61.8/93.5 gpu 58.4/80.9 modem 57.7/75.6 other 58.9/88.4 unnamed 58.1/77.6
+#slot 276 t=553s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=267 rpm=2349 min=943 max=2502 edges=31 span=191513 zero=0 polls=1448
+[thermal] n=6295 cpu0-2 59.3/94.3 cpu3-6 61.0/97.0 cpu7 70.0/100.1 cpuss 61.0/93.5 gpu 57.6/80.9 modem 57.3/75.6 other 58.5/88.4 unnamed 57.3/77.6
+#slot 277 t=555s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=268 rpm=2345 min=943 max=2502 edges=32 span=198224 zero=0 polls=1451
+[thermal] n=6317 cpu0-2 60.5/94.3 cpu3-6 70.8/97.0 cpu7 60.2/100.1 cpuss 60.6/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 57.7/77.6
+#slot 278 t=557s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=269 rpm=2350 min=943 max=2502 edges=31 span=191430 zero=0 polls=1453
+[thermal] n=6340 cpu0-2 59.3/94.3 cpu3-6 68.4/97.0 cpu7 60.2/100.1 cpuss 60.2/93.5 gpu 56.8/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 57.3/77.6
+#slot 279 t=559s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=270 rpm=2347 min=943 max=2502 edges=31 span=191689 zero=0 polls=1454
+[thermal] n=6363 cpu0-2 60.5/94.3 cpu3-6 70.0/97.0 cpu7 60.2/100.1 cpuss 60.2/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.1/88.4 unnamed 57.3/77.6
+#slot 280 t=561s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=271 rpm=2347 min=943 max=2502 edges=31 span=191711 zero=0 polls=1450
+[thermal] n=6385 cpu0-2 59.7/94.3 cpu3-6 68.4/97.0 cpu7 61.4/100.1 cpuss 61.0/93.5 gpu 58.0/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 57.7/77.6
+#slot 281 t=563s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=272 rpm=2343 min=943 max=2502 edges=31 span=192043 zero=0 polls=1450
+[thermal] n=6408 cpu0-2 60.9/94.3 cpu3-6 70.8/97.0 cpu7 61.0/100.1 cpuss 61.0/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 56.9/77.6
+#slot 282 t=565s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=273 rpm=2348 min=943 max=2502 edges=31 span=191588 zero=0 polls=1458
+[thermal] n=6431 cpu0-2 60.1/94.3 cpu3-6 70.4/97.0 cpu7 60.6/100.1 cpuss 60.2/93.5 gpu 57.2/80.9 modem 56.9/75.6 other 58.1/88.4 unnamed 57.3/77.6
+#slot 283 t=567s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=274 rpm=2338 min=943 max=2502 edges=32 span=198879 zero=0 polls=1462
+[thermal] n=6454 cpu0-2 59.3/94.3 cpu3-6 60.2/97.0 cpu7 69.2/100.1 cpuss 60.2/93.5 gpu 56.8/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 56.9/77.6
+#slot 284 t=569s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=275 rpm=2349 min=943 max=2502 edges=32 span=197907 zero=0 polls=1451
+[thermal] n=6476 cpu0-2 60.5/94.3 cpu3-6 70.0/97.0 cpu7 60.2/100.1 cpuss 60.6/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.1/88.4 unnamed 56.9/77.6
+#slot 285 t=571s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=276 rpm=2335 min=943 max=2502 edges=31 span=192682 zero=0 polls=1459
+[thermal] n=6499 cpu0-2 59.7/94.3 cpu3-6 69.2/97.0 cpu7 61.4/100.1 cpuss 61.0/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 57.3/77.6
+#slot 286 t=573s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=277 rpm=2346 min=943 max=2502 edges=31 span=191802 zero=0 polls=1452
+[thermal] n=6522 cpu0-2 58.9/94.3 cpu3-6 60.2/97.0 cpu7 69.6/100.1 cpuss 60.6/93.5 gpu 57.6/80.9 modem 56.9/75.6 other 58.5/88.4 unnamed 56.9/77.6
+#slot 287 t=575s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=278 rpm=2340 min=943 max=2502 edges=31 span=192263 zero=0 polls=1453
+[thermal] n=6544 cpu0-2 58.9/94.3 cpu3-6 68.8/97.0 cpu7 60.2/100.1 cpuss 60.2/93.5 gpu 56.8/80.9 modem 56.5/75.6 other 58.1/88.4 unnamed 56.9/77.6
+#slot 288 t=577s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=279 rpm=2339 min=943 max=2502 edges=32 span=198743 zero=0 polls=1451
+[thermal] n=6567 cpu0-2 60.1/94.3 cpu3-6 70.0/97.0 cpu7 59.8/100.1 cpuss 60.2/93.5 gpu 56.8/80.9 modem 56.5/75.6 other 57.7/88.4 unnamed 56.5/77.6
+#slot 289 t=579s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=280 rpm=2340 min=943 max=2502 edges=31 span=192228 zero=0 polls=1454
+[thermal] n=6590 cpu0-2 58.9/94.3 cpu3-6 68.0/97.0 cpu7 60.2/100.1 cpuss 60.2/93.5 gpu 56.8/80.9 modem 56.5/75.6 other 57.7/88.4 unnamed 56.9/77.6
+#slot 290 t=581s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=281 rpm=2338 min=943 max=2502 edges=31 span=192447 zero=0 polls=1428
+[thermal] n=6612 cpu0-2 61.3/94.3 cpu3-6 71.6/97.0 cpu7 61.8/100.1 cpuss 61.4/93.5 gpu 58.0/80.9 modem 56.9/75.6 other 59.3/88.4 unnamed 57.3/77.6
+#slot 291 t=583s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=282 rpm=2340 min=943 max=2502 edges=31 span=192248 zero=0 polls=1451
+[thermal] n=6635 cpu0-2 60.1/94.3 cpu3-6 70.0/97.0 cpu7 59.8/100.1 cpuss 60.2/93.5 gpu 57.2/80.9 modem 56.5/75.6 other 57.7/88.4 unnamed 56.5/77.6
+#slot 292 t=585s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=283 rpm=2337 min=943 max=2502 edges=31 span=192511 zero=0 polls=1457
+[thermal] n=6658 cpu0-2 58.5/94.3 cpu3-6 69.2/97.0 cpu7 60.2/100.1 cpuss 60.6/93.5 gpu 57.2/80.9 modem 56.5/75.6 other 57.9/88.4 unnamed 56.5/77.6
+#slot 293 t=587s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=284 rpm=2331 min=943 max=2502 edges=31 span=192995 zero=0 polls=1454
+[thermal] n=6681 cpu0-2 58.5/94.3 cpu3-6 59.8/97.0 cpu7 68.4/100.1 cpuss 60.2/93.5 gpu 56.8/80.9 modem 56.5/75.6 other 58.1/88.4 unnamed 56.9/77.6
+#slot 294 t=589s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=285 rpm=2343 min=943 max=2502 edges=31 span=192057 zero=0 polls=1455
+[thermal] n=6703 cpu0-2 60.1/94.3 cpu3-6 69.6/97.0 cpu7 59.8/100.1 cpuss 60.2/93.5 gpu 56.4/80.9 modem 56.5/75.6 other 57.7/88.4 unnamed 56.5/77.6
+#slot 295 t=591s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=286 rpm=2343 min=943 max=2502 edges=31 span=192049 zero=0 polls=1457
+[thermal] n=6726 cpu0-2 65.3/94.3 cpu3-6 72.3/97.0 cpu7 66.9/100.1 cpuss 65.3/93.5 gpu 59.2/80.9 modem 56.5/75.6 other 62.1/88.4 unnamed 57.3/77.6
+#slot 296 t=593s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=287 rpm=2335 min=943 max=2502 edges=31 span=192694 zero=0 polls=1454
+[thermal] n=6749 cpu0-2 58.9/94.3 cpu3-6 68.0/97.0 cpu7 59.8/100.1 cpuss 60.2/93.5 gpu 57.2/80.9 modem 56.9/75.6 other 58.1/88.4 unnamed 56.9/77.6
+#slot 297 t=595s tag=
+[thor fan] S mode=2 st=2 t=30001 fl=7f duty=51/51 val=12 freq=20103 per=39375
+[thor fan] R n=288 rpm=2338 min=943 max=2502 edges=31 span=192444 zero=0 polls=1453
+[thermal] n=6771 cpu0-2 58.5/94.3 cpu3-6 67.3/97.0 cpu7 59.4/100.1 cpuss 59.8/93.5 gpu 57.2/80.9 modem 56.5/75.6 other 57.7/88.4 unnamed 56.5/77.6

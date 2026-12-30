@@ -1,0 +1,22 @@
+{
+  "files": {
+    "amss.bin": {
+      "sha256": "5660a1aa3db12716b42c687b0c88ef4f6ac80bd46e42cfe3636ed332d3f6e6ee",
+      "bytes": 6082624
+    },
+    "m3.bin": {
+      "sha256": "ff40c57556c2fac552ac192c6e2ad59689fd8f50c9f9bcc997d13623c2bcee86",
+      "bytes": 299660
+    },
+    "board-2.bin": {
+      "sha256": "8cc9a64baf68681ece5e26a8445630749eccbfb4517bdbf6802856787afa7c2d",
+      "bytes": 113260
+    }
+  },
+  "board_entry": {
+    "name": "bus=pci,vendor=17cb,device=1107,subsystem-vendor=17cb,subsystem-device=1107,qmi-chip-id=2,qmi-board-id=255",
+    "bytes": 88764,
+    "sha256": "c98f05cbb83bda0baeb516e6552f0256516ef340e6c81451523b35ad28ef811f"
+  },
+  "provenance": "AYN Thor WCN7850 (chip_id 2, board_id 255, soc_id 0x40170200): copied read-only from its Armada /lib/firmware/ath12k/WCN7850/hw2.0 on 2026-12-21. amss.bin is WLAN.HMT.1.1.c5-00302. No board.bin: board-2.bin holds the Thor entry (board_entry), the first name the driver looks up. Never add the S9U board.bin or board-2.bin here: board data is calibration of one device model. tools/thor-board2.py check verifies the files."
+}

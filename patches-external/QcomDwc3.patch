@@ -1,0 +1,3038 @@
+diff --git a/QcomDwc3.cpp b/QcomDwc3.cpp
+index f3d1b71..b81364f 100644
+--- a/QcomDwc3.cpp
++++ b/QcomDwc3.cpp
+@@ -11,17 +11,37 @@
+ #include "QcomUcsi.h"
+ #include "QcomRpmh.h"
+ #include "AppsSmmuLock.h"
++#include "S9uUsbRo.h"
++#include "S9uUsbDev.h"
++#include "S9uUsbSmmu.h"
++#include "S9uUsbNcm.h"
++#include "S9uUsbSeg.h"
+ #include <IOKit/IOLib.h>
++#include <stdarg.h>
+ #include <kern/thread.h>
+ #include <kern/clock.h>
++#include <libkern/c++/OSDictionary.h>
++#include <libkern/c++/OSString.h>
++#include <libkern/c++/OSBoolean.h>
++#include <libkern/c++/OSArray.h>
++#include <libkern/c++/OSNumber.h>
+ #include <pexpert/pexpert.h>
++#include <libkern/OSKextLib.h>
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IOPlatformExpert.h>
++#include <IOKit/pwr_mgt/IOPM.h>
++#if defined(QCOM_DWC3_HAS_XHCI_INTR_HOOKS)
++#include <IOKit/IOWorkLoop.h>
++#include <IOKit/IOTimerEventSource.h>
++#include <IOKit/IOFilterInterruptEventSource.h>
++#endif
+ extern "C" {
+ int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *);
+ int armcpu_spi_mask(uint32_t, bool);
+ bool sm8550_gcc_update32(volatile uint32_t *, uint32_t, uint32_t);
++vm_offset_t phystokv(uint64_t pa);
++boolean_t pmap_valid_address(uint64_t pa);
+ // [0] stage (negative: the step that failed), [1] GSNPSID, [2] GUID-free hardware parameter 0, [3] parameter 3, [4] parameter 7,
+ // [5] GDSC USB30, [6] GDSC PHY, [7] SMMU slot | bank << 16, [8] repeater status, [9] RPMh rails found, [10] VBUS override state,
+ // [11] interrupts, [12] powerOn calls, [13] powerOff calls, [14] controllerReset result, [15] DSTS at power on, [16] DCFG after
+@@ -35,6 +55,56 @@ bool sm8550_gcc_update32(volatile uint32_t *, uint32_t, uint32_t);
+ // [36] bit mask of the SuperSpeed link states seen (GDBGLTSSM bits 25:22), [37] GDBGLTSSM, [38] GUSB3PIPECTL, [39] cable test steps.
+ volatile uint32_t native_usb_stats[54];
+ }
++// usb2 (B4b82, mac-gpu/usb2/NOTES.md section 2): the S9U board (gts9u), device mode, USB 2 only. Selected by s9udev=<s> (read once).
++// What differs from sheng: no UCSI (the Type-C port is an SM5714 on its own I2C bus, never touched here), so the role is pinned to device;
++// a PTN3222 eUSB2 repeater on QUP wrap1 SE6 instead of the PM8550B one; a PS5169 on another bus (left alone: USB 2 only, no QMP).
++// No rail is requested: the loader leaves them on (B4b81: both GDSCs on, BCRs out of reset, the branch clocks running) and the
++// upstream request would raise l3f from 880 to 912 mV (Ubuntu runs it at 880); powerRails() keeps only the XO and SN2 (usb-ddr
++// path) votes on S9U. Every write class is behind the gate in qcom_dwc3_s9u_bring_up().
++// native_s9u_udev: [0] stage (1 waiting, 2 gate passed, 3 PTN3222 done, 4 controller up, 5 published, 6 watching; negative: the failed
++// step, NOTES 2.3), [1] gate bits (1 GCC, 2 id, 4 gpio4, 8 pins, 16 SE clock, 32 SE firmware, 64 DFS level, 128 PTN3222 id), [2] gpio4
++// state (S9uUsbRo.h, or negative), [3] [4] TLMM 48 / 49 before (config low 16 | io << 16), [5] SE6 FW_REVISION, [6] [7] PTN3222 04..07 /
++// 08..0a before, [8] override plan, [9] overrides written, [10] [11] PTN3222 after, [12] GENI error status | step << 24, [13] events
++// (S9uUsbDev.h s9u_uev_bits, OR of every sample), [14] [15] [16] first uptime of link on, SET_ADDRESS, SET_CONFIG, [17] link on count,
++// [18] DSTS, [19] DCFG, [20] DALEPENA (last), [21] highest DeviceState code, [22] uptime at start, [23] last sample, [24] VBUS reports
++// ignored, [25] interrupts, [26] fallback description: 0 not sent, else 1 | result << 4 (IOReturn low 28 bits).
++extern "C" {volatile uint32_t native_s9u_udev[27];}
++// usb3 (B4b83): the S9U SMMU step, fields listed above s9uSmmuIdentity.
++extern "C" {volatile uint32_t native_s9u_usmmu[16];}
++// usb4 (B4b84): the S9U configuration and what it brought up, fields listed above s9uNcmSample.
++extern "C" {volatile uint32_t native_s9u_uncm[16];}
++// usb5 (B4b85): the three segments of one boot, fields listed in S9uUsbSeg.h. usb6 (B4b86): one segment (ncmBringup) unless
++// built with S9U_SEG_SWITCH=1; head word [2] = s9u_seg_mode().
++extern "C" {volatile uint32_t native_s9u_useg[S9U_SEG_HEAD + S9U_SEG_WORDS * S9U_SEG_N];}
++namespace {
++// S9U-only overlay. Missing s9udev means disabled, not a Xiaomi board.
++constexpr bool kReferenceBoard = false;
++int gS9uBoard = -1;
++bool s9uBoard() {
++    if (gS9uBoard < 0) {unsigned v = 0; gS9uBoard = PE_parse_boot_argn("s9udev", &v, sizeof v) && v ? 1 : 0;}
++    return gS9uBoard == 1;
++}
++bool gS9uHost;   // usbhost: set once by qcom_dwc3_s9u_host_bring_up, before anything else runs
++bool gThorDp;    // set with the first DisplayPort use of the QMP PHY: powerRails() then also asks for L3F
++bool gThorHost;  // AYN Thor: set once by qcom_dwc3_thor_bring_up. USB 2 host only, PM8550B repeater as the loader left it (no PMIC access)
++}  // namespace
++static uint32_t hostQuirksMask() {
++    // Default 0x0e: DSBLCLKGTNG, the GUCTL1 park-mode and packet-gap bits, and SPRSCTRLTRANSEN (bits 1 to 3). Bit 0 clear resets the core
++    // together with both PHYs; bit 13 clear holds the link at 5 Gbps. The other bits are for bring-up and stay off.
++    uint32_t q = 0x0eu;
++    PE_parse_boot_argn("usb-host-quirks", &q, sizeof q);
++    return q;
++}
++static bool usbHostOnlyArg() {
++    uint32_t v = 0u;
++    PE_parse_boot_argn("usb-host-only", &v, sizeof v);
++    return v != 0u;
++}
++static bool usbMaxIntrs1Arg() {
++    uint32_t v = 0u;
++    PE_parse_boot_argn("usb-max-intrs1", &v, sizeof v);
++    return v != 0u;
++}
+ namespace {
+ // The DWC3 global, device and OTG registers in the window Apple's class addresses: base + 0xc000.
+ constexpr uint64_t kCore = 0x0a600000, kAppleWindow = kCore + 0xc000, kQscratch = kCore + 0xf8800, kGcc = 0x100000, kTcsr = 0x1fd5000,
+@@ -45,8 +115,9 @@ struct Region {IOMemoryMap *map; volatile uint32_t *va;};
+ Region gGcc, gScratch, gPhy, gTcsrMap, gRetimerSe, gQmpPhy;
+ IOLock *gPhyMuxLock;
+ GeniI2c gRetimerBus;
+-bool gSuperSpeed, gRetimerReady, gDpModeActive, gDpFourLane, gDpReverse;
++bool gSuperSpeed, gRetimerReady, gRetimerPowered, gDpModeActive, gDpFourLane, gDpReverse;
+ uint16_t gRetimerId;
++uint8_t gRetimerMode = 0xffu;
+ void stage(int value) {native_usb_stats[0] = (uint32_t)value;}
+ bool mapRegion(Region &r, uint64_t pa, uint64_t bytes) {
+     IODeviceMemory *d = IODeviceMemory::withRange(pa, bytes);
+@@ -70,40 +141,95 @@ bool powerRails() {
+     Region dbw = {}, rsc = {};
+     bool ok = mapRegion(dbw, kCmdDb, kCmdDbSize) && mapRegion(rsc, kRsc, 0x10000);
+     if (ok) {
+-        for (uint32_t i = 0; i < kCmdDbSize; i += 4) {const uint32_t w = dbw.va[i / 4]; memcpy(db + i, &w, 4);}
+-        const QcomRscLayout layout = qcom_rsc_layout(rsc.va[0]);
+-        AppsSmmuLock guard;
++        for (uint32_t i = 0; i < kCmdDbSize; i += 4) {
++            const uint32_t w = dbw.va[i / 4];
++            if (dbw.va[i / 4] != w) ok = false;   // an address read wrong would be a vote on somebody else's resource
++            memcpy(db + i, &w, 4);
++        }
++        if (!ok) native_usb_stats[9] = 0x40000007u;
++        // usb3: TCS 2 is shared (camera, pen, microphone, memory votes). A request goes out only under the lock and when nobody's is in the
++        // TCS; it counts only when the TCS's interrupt bit, which the request itself cleared, is set and the controller is idle. 300 us measured;
++        // looked at every 2 ms, 20 ms at most while the controller works on it. Failure ends the bring-up: no second request.
++        // native_usb_stats[9] on failure: 0x40000000 | request number << 8 | 1 RSC version, 2 lock, 3 TCS taken, 4 no request built, 5 not completed,
++        // 6 still busy (left in the TCS, so that the other users see it is taken), 7 command database read differently twice, 8 the TCS's interrupt is
++        // masked (its status bit would never come, so nothing is sent), 9 interrupt without an issued and complete command | 0x10 somebody else's by now, 0x20 ended late and freed.
++        const uint32_t id = rsc.va[0];   // the layout and the version check use the same read
++        const QcomRscLayout layout = qcom_rsc_layout(id);
++        const uint32_t base = 0xd00 + layout.tcs_stride * kOwnedTcs;
++        uint32_t requests = 0, sentAddress = 0, sentValue = 0;
++        bool left = false;
++        auto rd = [&](uint32_t offset) {return (uint32_t)rsc.va[offset / 4];};
++        auto idle = [&] {return (rd(base + layout.status) & 1u) && (rd(base + layout.status) & 1u);};   // one wrong read must not clear a running request
++        // gcc1: all of the bits set in two readings in a row that agree on them, 8 readings at most: one wrong reading decides nothing.
++        auto steady = [&](uint32_t offset, uint32_t bits) {
++            uint32_t last = rd(offset) & bits;
++            for (unsigned i = 1; i < 8; ++i) {
++                const uint32_t now = rd(offset) & bits;
++                if (now == last) return now == bits;
++                last = now;
++            }
++            return false;
++        };
++        auto finish = [&] {
++            QcomRpmhWrite writes[3];
++            const unsigned m = qcom_rpmh_finish(&layout, kOwnedTcs, writes, 3);
++            for (unsigned i = 0; i < m; ++i) rsc.va[(0xd00 + writes[i].offset) / 4] = writes[i].value;
++        };
+         auto send = [&](uint32_t address, uint32_t value) {
++            ++requests;
++            auto fail = [&](uint32_t code) {native_usb_stats[9] = 0x40000000u | requests << 8 | code; return false;};
++            if (((id >> 16) & 0xffu) != 3) return fail(1);
++            AppsSmmuLock guard;
++            if (!sm8550_apps_smmu_lock || !guard.ready()) return fail(2);
++            if (!idle() || rd(base + layout.control) || rd(base + layout.cmd_enable)) return fail(3);
++            const bool irqOn = steady(0xd00, 1u << kOwnedTcs);
++            if (!irqOn && !gThorHost) return fail(8);   // IRQ_ENABLE, only read here: WifiProbe.cpp sets it
+             QcomRpmhWrite writes[16];
+             const unsigned n = qcom_rpmh_active_request(&layout, kOwnedTcs, &address, &value, 1, writes, 16);
++            if (!n) return fail(4);
+             for (unsigned i = 0; i < n; ++i) rsc.va[(0xd00 + writes[i].offset) / 4] = writes[i].value;
+-            IOSleep(2);
+-            const unsigned m = qcom_rpmh_finish(&layout, kOwnedTcs, writes, 16);
+-            for (unsigned i = 0; i < m; ++i) rsc.va[(0xd00 + writes[i].offset) / 4] = writes[i].value;
++            uint32_t why = 6;
++            for (unsigned ms = 0; ms < 20 && why; ms += 2) {
++                IOSleep(2);
++                // CMD_STATUS of the one command: issued and complete (rpmh-rsc.c); at +0x40 in the version 3 layout, checked above.
++                why = !idle() ? 6 : irqOn && !steady(0xd00 + layout.irq_status, 1u << kOwnedTcs) ? 5 : !steady(base + 0x40, 0x10100u) ? 9 : 0;
++            }
++            if (why != 6) {finish(); return !why || fail(why);}
++            sentAddress = address; sentValue = value; left = true;
++            return fail(6);
+         };
+         static const struct {const char *name; uint32_t mv;} rails[] = {
+             {"ldoe1", 880}, {"ldoe3", 1200}, {"ldob15", 1800}, {"ldob5", 3104}, {"ldof3", 912}};
+-        for (unsigned i = 0; i < sizeof rails / sizeof rails[0] && ok; ++i) {
++        // usb2: no rail request on S9U (the loader's rails stay; upstream would raise l3f to 912 mV): the XO and SN2 votes only.
++        for (unsigned i = 0; i < sizeof rails / sizeof rails[0] && ok && !s9uBoard(); ++i) {
++            if (gThorHost && !gThorDp && i == 4) break;   // Thor: L3F feeds the QMP PHY only, which stays off without a screen
+             QcomRpmhResource res;
+             if (qcom_cmd_db_find(db, kCmdDbSize, rails[i].name, &res)) {ok = false; break;}
+-            send(res.address + 8, 7);
+-            send(res.address, rails[i].mv);
+-            send(res.address + 4, 1);
++            if (!send(res.address + 8, 7) || !send(res.address, gThorHost && i == 4 ? 880 : rails[i].mv) || !send(res.address + 4, 1)) {ok = false; break;}
+             native_usb_stats[9] = native_usb_stats[9] | (1u << i);
+         }
+-        QcomRpmhResource res;
+-        if (ok && !qcom_cmd_db_find(db, kCmdDbSize, "xo.lvl", &res)) send(res.address, 3); else ok = false;
++        QcomRpmhResource xo, res;   // both found before the first vote
++        ok = ok && !qcom_cmd_db_find(db, kCmdDbSize, "xo.lvl", &xo) && !qcom_cmd_db_find(db, kCmdDbSize, "SN2", &res) && send(xo.address, 3);
+         // SN2 carries qnm_aggre1_noc: vote = ceil(ceil(kBps * width / buswidth) * 1000 / unit), buswidth 16, 2500 MB/s peak.
+-        if (ok && !qcom_cmd_db_find(db, kCmdDbSize, "SN2", &res)) {
++        if (ok) {
+             uint32_t vote = 0x400;
+             if (res.level_count >= 3 && (res.levels[0] | (uint32_t)res.levels[1] << 16) && res.levels[2]) {
+                 const uint64_t unit = res.levels[0] | (uint32_t)res.levels[1] << 16;
+                 const uint64_t x = (((2500000ull * res.levels[2] + 15) / 16) * 1000 + unit - 1) / unit;
+                 vote = x < 1 ? 1 : x > 0x3fff ? 0x3fff : (uint32_t)x;
+             }
+-            send(res.address, 1u << 30 | 1u << 29 | vote << 14 | vote);
+-            native_usb_stats[9] = native_usb_stats[9] | 0x80000000u;
+-        } else ok = false;
++            ok = send(res.address, 1u << 30 | 1u << 29 | vote << 14 | vote);
++            if (ok) native_usb_stats[9] = native_usb_stats[9] | 0x80000000u;
++        }
++        // Our unanswered request: freed once the controller is idle, if it is still ours. The lock is free in between; 2 s at most.
++        for (unsigned i = 0; left && i < 200; ++i) {
++            IOSleep(10);
++            AppsSmmuLock guard;
++            if (!guard.ready()) continue;
++            if (rd(base + layout.cmd_addr) != sentAddress || rd(base + layout.cmd_data) != sentValue || rd(base + layout.cmd_enable) != 1) {
++                native_usb_stats[9] = native_usb_stats[9] | 0x10u; left = false;
++            } else if (idle()) {finish(); native_usb_stats[9] = native_usb_stats[9] | 0x20u; left = false;}
++        }
+     }
+     if (dbw.map) dbw.map->release();
+     if (rsc.map) rsc.map->release();
+@@ -112,14 +238,15 @@ bool powerRails() {
+ }
+ bool gdsc(uint32_t offset, unsigned statIndex) {
+     volatile uint32_t *reg = gGcc.va + offset / 4;
+-    if (!sm8550_gcc_update32(reg, 1u, 1u << 11)) return false;   // SW_COLLAPSE off, RETAIN_FF_ENABLE on
++    // SW_COLLAPSE off, RETAIN_FF_ENABLE on. Not compared: 31:24 (state) and 10:3, which Linux gdsc.c does not name.
++    if (!sm8550_gcc_update32(reg, 1u, 1u << 11)) return false;
+     const bool ok = waitBits(reg, 0x80000000u, 0x80000000u, 100);
+     native_usb_stats[statIndex] = *reg;
+     return ok;
+ }
+ bool branch(uint32_t offset) {
+     volatile uint32_t *reg = gGcc.va + offset / 4;
+-    if (!sm8550_gcc_update32(reg, 0, 1u)) return false;
++    if (!sm8550_gcc_update32(reg, 0, 1u)) return false;   // 31:28 CLK_OFF and FSM status (clk-branch.h)
+     return waitBits(reg, 0x80000000u, 0, 100);
+ }
+ bool rcg(uint32_t cmd, uint32_t cfg) {
+@@ -177,6 +304,15 @@ bool spmiWrite(const Spmi &s, uint8_t addr, uint8_t value) {
+ }
+ // init powers it and tunes it; every call sets the mode: eusb2_repeater_set_mode, host forces the 19.2 MHz clock enable on.
+ bool repeater(bool init, bool host) {
++#ifndef SHENG_BOARD_NO_PMIC
++#define SHENG_BOARD_NO_PMIC 1   /* AYN Thor: no PMIC/SPMI access */
++#endif
++#if SHENG_BOARD_NO_PMIC != 0 && SHENG_BOARD_NO_PMIC != 1
++#error "SHENG_BOARD_NO_PMIC must be 0 or 1"
++#endif
++#if SHENG_BOARD_NO_PMIC
++    return false;   // T80, Thor: the PM8550B eUSB2 repeater is not an approved PMIC write; no arbiter map
++#endif
+     Region core = {}, cnfg = {}, obs = {}, chn = {};
+     if (!mapRegion(core, 0xc400000, 0x3000) || !mapRegion(cnfg, 0xc42d000, 0x1000 * 2)) return false;
+     Spmi s = {core.va, cnfg.va, nullptr, nullptr, 0, 0, -1};
+@@ -193,6 +329,11 @@ bool repeater(bool init, bool host) {
+         if (init) {
+             ok = spmiWrite(s, kQcomRepeaterEnable, kQcomRepeaterEnableBit);
+             for (const auto &t : kQcomRepeaterTune) ok = ok && spmiWrite(s, t.offset, t.value);
++        } else if (host && (hostQuirksMask() & (1u << 9))) {
++            static const struct { uint8_t offset, value; } kSm8550HostTune[] = {
++                {0x51, 0x07}, {0x54, 0x03}, {0x57, 0x03}, {0x53, 0x06},
++            };
++            for (const auto &t : kSm8550HostTune) ok = ok && spmiWrite(s, t.offset, t.value);
+         }
+         const uint8_t force = host ? 1u << 6 : 0;   // F_CLK_19P2M_EN, V_CLK_19P2M_EN
+         ok = ok && spmiWrite(s, kQcomRepeaterForceEn5, force) && spmiWrite(s, kQcomRepeaterForceVal5, force);
+@@ -209,12 +350,30 @@ bool repeater(bool init, bool host) {
+     return ok;
+ }
+ void phyInit() {
++    // usb2: S9U takes Samsung's SM8550 PLL setup (adapt1/ref/linux/match-samsung-sm8550-eusb2-phy-init.patch): CPBIAS 1 (CFG_CTRL_1 bits
++    // 7:1), and 10-20 us after POR is set. Everything else is the upstream table.
++    const bool s9u = s9uBoard();
+     for (const auto &w : kQcomEusb2Init) {
+         volatile uint32_t *reg = gPhy.va + w.offset / 4;
+-        *reg = (*reg & ~(uint32_t)w.mask) | w.value;
++        const uint8_t value = s9u && w.offset == 0x58 && w.mask == 0xfe ? 0x02 : w.value;
++        *reg = (*reg & ~(uint32_t)w.mask) | value;
+         barrier();
++        if (s9u && w.offset == 0x50 && w.mask == 0x02 && w.value == 0x02) IODelay(20);
+     }
+ }
++void resetAndInitEusb2Phy() {
++    if (!gGcc.va || !gPhy.va) return;
++    volatile uint32_t *phy = gGcc.va + 0x12000 / 4;
++    *phy = *phy | 1u; barrier(); IODelay(150);
++    *phy = *phy & ~1u; barrier(); IODelay(100);
++    phyInit();
++    IOSleep(2);
++}
++void reinitEusb2ForRole(bool host) {
++    // ShengPcie0Dxe.c ordering: set PM8550B F_CLK_19P2M_EN BEFORE pulsing GCC_QUSB2PHY_PRIM_BCR and eUSB2 PHY init.
++    if (!s9uBoard() && !gThorHost) repeater(false, host);   // usbhost: S9U has a PTN3222, set up by s9uPtn(), and no PM8550B repeater
++    resetAndInitEusb2Phy();
++}
+ // dwc3_qcom_select_utmi_clk: no PIPE clock until the QMP PHY runs.
+ void selectUtmiClock() {
+     volatile uint32_t *cfg = gScratch.va + 0x8 / 4;
+@@ -222,6 +381,13 @@ void selectUtmiClock() {
+     *cfg = *cfg | 1u | 1u << 3; barrier(); IOSleep(1);
+     *cfg = *cfg & ~(1u << 8); barrier();
+ }
++// Select QMP PIPE clock path (ShengPcie0Dxe.c: clear QSCRATCH_GENERAL_CFG bits 0, 3, 8).
++void selectPipeClock() {
++    if (!gScratch.va) return;
++    volatile uint32_t *cfg = gScratch.va + 0x8 / 4;
++    *cfg = *cfg & ~((1u << 0) | (1u << 3) | (1u << 8));
++    barrier();
++}
+ void vbusOverride(bool on) {
+     volatile uint32_t *ss = gScratch.va + 0x30 / 4, *hs = gScratch.va + 0x10 / 4;
+     const uint32_t ssBits = 1u << 24, hsBits = 1u << 20 | 1u << 28;
+@@ -253,22 +419,54 @@ bool i2cFinish(GeniI2c *bus, volatile uint32_t *se) {
+ bool retimerWrite(GeniI2c *bus, volatile uint32_t *se, uint8_t reg, uint8_t value) {
+     return geni_i2c_start_write(bus, reg, value) == 0 && i2cFinish(bus, se);
+ }
+-bool retimerEnsureReadyLocked() {
+-    if (gRetimerReady && gRetimerSe.va) return true;
++bool retimerSetGpio7Locked(bool high) {
++    Region tlmm = {};
++    if (!mapRegion(tlmm, 0xf100000, 0x10000)) return false;
++    tlmm.va[(7 * 0x1000 + 4) / 4] = high ? (1u << 1) : 0u; barrier();
++    tlmm.va[(7 * 0x1000) / 4] = 1u << 9; barrier();
++    tlmm.map->release();
++    return true;
++}
++bool retimerWriteConfigTableLocked(bool hostMode) {
++    volatile uint32_t *se = gRetimerSe.va;
++    static const uint8_t table[][2] = {{0x8d, 1}, {0x90, 1}, {0x51, 0x87}, {0x50, 0x20}, {0x54, 0x11}, {0x5d, 0x66}, {0x52, 0x50}, {0x55, 0}, {0x56, 0},
++        {0x57, 0}, {0x58, 0}, {0x59, 0}, {0x5a, 0}, {0x5b, 0}, {0x5e, 6}, {0x5f, 0}, {0x60, 0}, {0x61, 3}, {0x65, 0x40}, {0x66, 0}, {0x67, 3}, {0x75, 0x0c},
++        {0x77, 0}, {0x78, 0x7c}};
++    bool ok = retimerWrite(&gRetimerBus, se, 0x9d, 0x80);
++    IOSleep(10);
++    ok = ok && retimerWrite(&gRetimerBus, se, 0x9d, 0) && retimerWrite(&gRetimerBus, se, 0x40, 0x80);
++    if (!hostMode) ok = ok && retimerWrite(&gRetimerBus, se, 0x04, 0x44); // disable U1 status Rx_Det in Device mode
++    ok = ok && retimerWrite(&gRetimerBus, se, 0xa0, 2);
++    for (const auto &row : table) ok = ok && retimerWrite(&gRetimerBus, se, row[0], row[1]);
++    return ok;
++}
++bool retimerEnsureReadyLocked(bool hostMode) {
++    if (gRetimerReady && gRetimerSe.va) {
++        if (!gRetimerPowered) {
++            if (!retimerSetGpio7Locked(true)) return false;
++            IOSleep(50);
++            gRetimerPowered = true;
++            if (!retimerWriteConfigTableLocked(hostMode)) {
++                native_usb_stats[32] = 8u << 16 | gRetimerId;
++                return false;
++            }
++        }
++        return true;
++    }
+     Region tlmm = {};
+     if (!mapRegion(tlmm, 0xf100000, 0x30000)) {native_usb_stats[32] = 1u << 16; return false;}
+     if (!gRetimerSe.va && !mapRegion(gRetimerSe, 0xa80000, 0x4000)) {
+         tlmm.map->release(); native_usb_stats[32] = 1u << 16; return false;
+     }
+     native_usb_stats[32] = 1u << 16;
+-    // Reset released, then wait out the part's start (Linux: 20 ms).
++    // Reset released, then wait out the part's start (ps5169.c: 50 ms after active pinctrl).
+     tlmm.va[(7 * 0x1000 + 4) / 4] = 1u << 1; barrier();
+     tlmm.va[(7 * 0x1000) / 4] = 1u << 9; barrier();
+     // qup1_se0 on GPIO 28, 29 with pull up, the serial engine clock and wrap 1's bus clocks on (BRANCH_HALT_VOTED).
+     tlmm.va[(28 * 0x1000) / 4] = 3u | 1u << 2; tlmm.va[(29 * 0x1000) / 4] = 3u | 1u << 2; barrier();
+     tlmm.map->release();
+     sm8550_gcc_update32(gGcc.va + 0x52008 / 4, 0, 1u << 22 | 1u << 18 | 1u << 19 | 1u << 20 | 1u << 21);
+-    IOSleep(20);
++    IOSleep(50);
+     native_usb_stats[32] = 2u << 16;
+     // Nothing brought this engine up before: geni_se_init, the clock from the DFS table's XO level, SCL at 100 kHz from a 19.2 MHz clock
+     // (geni_i2c_clk_map_19p2mhz; the retimer takes up to 400 kHz, so this stays in spec if the level runs faster).
+@@ -299,26 +497,32 @@ bool retimerEnsureReadyLocked() {
+     }
+     gRetimerId = (uint16_t)id;
+     native_usb_stats[32] = 6u << 16 | id;
+-    static const uint8_t table[][2] = {{0x8d, 1}, {0x90, 1}, {0x51, 0x87}, {0x50, 0x20}, {0x54, 0x11}, {0x5d, 0x66}, {0x52, 0x50}, {0x55, 0}, {0x56, 0},
+-        {0x57, 0}, {0x58, 0}, {0x59, 0}, {0x5a, 0}, {0x5b, 0}, {0x5e, 6}, {0x5f, 0}, {0x60, 0}, {0x61, 3}, {0x65, 0x40}, {0x66, 0}, {0x67, 3}, {0x75, 0x0c},
+-        {0x77, 0}, {0x78, 0x7c}};
+-    bool ok = retimerWrite(&gRetimerBus, se, 0x9d, 0x80);
+-    IOSleep(10);
+-    ok = ok && retimerWrite(&gRetimerBus, se, 0x9d, 0) && retimerWrite(&gRetimerBus, se, 0x40, 0x80) && retimerWrite(&gRetimerBus, se, 0xa0, 2);
+-    for (const auto &row : table) ok = ok && retimerWrite(&gRetimerBus, se, row[0], row[1]);
++    const bool ok = retimerWriteConfigTableLocked(hostMode);
+     gRetimerReady = ok;
++    gRetimerPowered = ok;
+     if (!ok) native_usb_stats[32] = 8u << 16 | id;
+     return ok;
+ }
+-bool retimerApplyModeLocked(uint8_t mode, bool reverse) {
+-    if (!retimerEnsureReadyLocked()) return false;
++bool retimerApplyModeLocked(uint8_t mode, bool reverse, bool hostMode = false) {
++    if (mode == 0u) { // SAFE + GPIO 7 suspend (matching ps5169_notify_disconnect)
++        if (!gRetimerReady || !gRetimerSe.va) return true;
++        bool ok = true;
++        if (gRetimerPowered) {
++            volatile uint32_t *se = gRetimerSe.va;
++            ok = retimerWrite(&gRetimerBus, se, 0x40, 0x80) &&
++                 retimerWrite(&gRetimerBus, se, 0xa0, 0x02) &&
++                 retimerWrite(&gRetimerBus, se, 0xa1, 0x00);
++            (void)retimerSetGpio7Locked(false);
++            gRetimerPowered = false;
++        }
++        gRetimerMode = 0u;
++        native_usb_stats[32] = (ok ? 7u : 8u) << 16 | gRetimerId;
++        return ok;
++    }
++    if (!retimerEnsureReadyLocked(hostMode)) return false;
+     volatile uint32_t *se = gRetimerSe.va;
+     bool ok = false;
+-    if (mode == 0u) { // SAFE
+-        ok = retimerWrite(&gRetimerBus, se, 0x40, 0x80) &&
+-             retimerWrite(&gRetimerBus, se, 0xa0, 0x02) &&
+-             retimerWrite(&gRetimerBus, se, 0xa1, 0x00);
+-    } else if (mode == 1u) { // USB3 only
++    if (mode == 1u) { // USB3 only
+         ok = retimerWrite(&gRetimerBus, se, 0x40, reverse ? 0xd0 : 0xc0) &&
+              retimerWrite(&gRetimerBus, se, 0xa0, 0x02) &&
+              retimerWrite(&gRetimerBus, se, 0xa1, 0x00);
+@@ -331,11 +535,12 @@ bool retimerApplyModeLocked(uint8_t mode, bool reverse) {
+              retimerWrite(&gRetimerBus, se, 0xa0, 0x00) &&
+              retimerWrite(&gRetimerBus, se, 0xa1, 0x04);
+     }
++    if (ok) gRetimerMode = mode;
+     native_usb_stats[32] = (ok ? 7u : 8u) << 16 | gRetimerId;
+     return ok;
+ }
+-bool retimerInit(bool reverse) {
+-    return retimerApplyModeLocked(1u, reverse);
++bool retimerInit(bool reverse, bool hostMode = false) {
++    return retimerApplyModeLocked(1u, reverse, hostMode);
+ }
+ // QMP USB3/DP combo PHY at 0x88e8000 in USB 3 only mode: qmp_combo_com_init and qmp_combo_usb_power_on.
+ bool qmpInit(bool reverse) {
+@@ -343,9 +548,9 @@ bool qmpInit(bool reverse) {
+     volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(gQmpPhy.va);
+     auto rd = [&](uint32_t o) {return *reinterpret_cast<volatile uint32_t *>(base + o);};
+     auto wr = [&](uint32_t o, uint32_t v) {*reinterpret_cast<volatile uint32_t *>(base + o) = v; barrier();};
+-    volatile uint32_t *reset = gGcc.va + 0x50000 / 4, *common = gGcc.va + 0x50008 / 4;
+-    *reset = *reset | 1u; *common = *common | 1u; barrier(); IODelay(20);
+-    *reset = *reset & ~1u; *common = *common & ~1u; barrier();
++    volatile uint32_t *reset = gGcc.va + 0x50000 / 4, *dpReset = gGcc.va + 0x50004 / 4, *common = gGcc.va + 0x50008 / 4;
++    *reset = *reset | 1u; *common = *common | 1u; barrier(); IODelay(150);
++    *common = *common & ~1u; *dpReset = *dpReset & ~1u; *reset = *reset & ~1u; barrier(); IODelay(150);
+     if (!rcg(0x39070, 0) || !branch(0x39060) || !branch(0x39064)) return false;
+     sm8550_gcc_update32(gGcc.va + 0x3906c / 4, 3u, 0);                          // the pipe clock comes from the PHY
+     sm8550_gcc_update32(gGcc.va + 0x39068 / 4, 0, 1u);
+@@ -366,14 +571,14 @@ bool qmpInit(bool reverse) {
+     return ok;
+ }
+ // The USB 3 path, or false for USB 2 only with the UTMI clock in place of the PIPE clock (a USB 2 cable still works on the former).
+-bool superSpeedInit() {
++bool superSpeedInit(bool hostMode = false) {
+     Region tlmm = {};
+     if (!mapRegion(tlmm, 0xf100000, 0x10000)) return false;
+     const bool reverse = tlmm.va[(11 * 0x1000 + 4) / 4] & 1u;                   // orientation-gpios, tlmm 11, active high
+     native_usb_stats[34] = reverse;
+     tlmm.map->release();
+     if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
+-    const bool ok = gDpModeActive ? false : (retimerInit(reverse) && qmpInit(reverse));
++    const bool ok = gDpModeActive ? false : (retimerInit(reverse, hostMode) && qmpInit(reverse));
+     if (gPhyMuxLock) IOLockUnlock(gPhyMuxLock);
+     return ok;
+ }
+@@ -384,13 +589,17 @@ Region gSmmu;
+ // IODMACommand hands the physical address to the core, which the identity map turns back into the same address.
+ IOBufferMemoryDescriptor *gSmmuTable;
+ unsigned gSmmuBank, gSmmuPages;
++bool gSmmuCoherentM0;
++uint32_t gSmmuIdr2, gSmmuTcr2;
+ constexpr uint32_t kCbSctlr = 0x0, kCbTcr2 = 0x10, kCbTtbr0 = 0x20, kCbTtbr1 = 0x28, kCbTcr = 0x30, kCbMair0 = 0x38, kCbMair1 = 0x3c, kCbFsr = 0x58,
+     kCbTlbiAsid = 0x610, kCbTlbSync = 0x7f0, kCbTlbStatus = 0x7f4;
+ bool smmuIdentity() {
+     if (!mapRegion(gSmmu, kSmmu, 0xd0000)) return false;
+     AppsSmmuLock guard;
+     if (!guard.ready()) return false;
+-    const uint32_t idr0 = gSmmu.va[0x20 / 4], idr1 = gSmmu.va[0x24 / 4];
++    const uint32_t idr0 = gSmmu.va[0x20 / 4], idr1 = gSmmu.va[0x24 / 4], idr2 = gSmmu.va[0x28 / 4];
++    const uint32_t oas = (idr2 >> 4) & 7u;
++    gSmmuIdr2 = idr2;
+     unsigned groups = idr0 & 255;
+     if (groups > 128) groups = 128;
+     const unsigned banks = idr1 & 255, pages = 1u << (((idr1 >> 28) & 7) + 1);
+@@ -405,15 +614,59 @@ bool smmuIdentity() {
+         if (((s2cr >> 16) & 3) == 0) used[(s2cr & 127) / 64] |= 1ull << ((s2cr & 127) % 64);
+     }
+     if (slot == 0xffffffffu) return false;
++    const bool useM0Coherent = (hostQuirksMask() & (1u << 15)) != 0u;
+     // The last bank is the shared bypass bank. Take the highest bank no stream uses and no firmware left enabled.
+     unsigned bank = 0xffffffffu;
+-    for (unsigned b = banks - 1; b-- > 0;) {
+-        if ((used[b / 64] >> (b % 64)) & 1) continue;
+-        if (gSmmu.va[(pages + b) * 1024] & 1u) continue;
+-        bank = b;
+-        break;
++    if (useM0Coherent) {
++        for (unsigned b = banks - 1; b-- > 0;) {
++            if ((used[b / 64] >> (b % 64)) & 1) continue;
++            volatile uint32_t *cand = gSmmu.va + (pages + b) * 1024;
++            if ((cand[0] & 0x61u) == 0u && cand[1] == 3u && cand[0x58 / 4] == 0u &&
++                gSmmu.va[(0x1000 + 4 * b) / 4] == 0u && gSmmu.va[(0x1800 + 4 * b) / 4] == 0u) {
++                bank = b;
++                break;
++            }
++        }
++    }
++    if (bank == 0xffffffffu) {
++        for (unsigned b = banks - 1; b-- > 0;) {
++            if ((used[b / 64] >> (b % 64)) & 1) continue;
++            if (gSmmu.va[(pages + b) * 1024] & 1u) continue;
++            bank = b;
++            break;
++        }
+     }
+     if (bank == 0xffffffffu) return false;
++    volatile uint32_t *cb = gSmmu.va + (pages + bank) * 1024;
++    if (useM0Coherent) {
++        // usb-host-quirks bit 15, off by default: translation off with coherent attributes instead of the identity table.
++        cb[kCbSctlr / 4] = 0u;
++        gSmmu.va[(0x1800 + 4 * bank) / 4] = 1u;                                  // CBA2R: AArch64
++        gSmmu.va[(0x1000 + 4 * bank) / 4] = 0x0001f300u;                         // CBAR: S1+S2-bypass WB-RWA
++        cb[kCbTcr2 / 4] = 0x60u;                                                 // TBI1|TBI0
++        gSmmuTcr2 = cb[kCbTcr2 / 4];
++        cb[kCbTtbr0 / 4] = 0u; cb[kCbTtbr0 / 4 + 1] = 0u;
++        cb[kCbTtbr1 / 4] = 0u; cb[kCbTtbr1 / 4 + 1] = 0u;
++        cb[kCbTcr / 4] = 0x80a000a0u;                                            // 4K, walks disabled
++        cb[0x34 / 4] = 0u;                                                       // CONTEXTIDR
++        cb[kCbMair0 / 4] = 0u; cb[kCbMair1 / 4] = 0u;
++        cb[kCbFsr / 4] = cb[kCbFsr / 4];
++        cb[kCbSctlr / 4] = 0x0a5f00e0u;                                          // M=0 coherent override
++        barrier();
++        gSmmu.va[(0xc00 + 4 * slot) / 4] = bank;
++        barrier();
++        gSmmu.va[(0x800 + 4 * slot) / 4] = 0x80000000u | kSid;
++        barrier();
++        gSmmu.va[0x70 / 4] = 0u;                                                 // TLBGSYNC
++        for (unsigned i = 0; i < 10000 && (gSmmu.va[0x74 / 4] & 1u); ++i) IODelay(1);
++        gSmmuCoherentM0 = true;
++        native_usb_stats[7] = slot | bank << 16;
++        gSmmuBank = bank; gSmmuPages = pages;
++        const bool ok = (cb[kCbSctlr / 4] == 0x0a5f00e0u) && (gSmmu.va[(0xc00 + 4 * slot) / 4] & 255) == bank &&
++                        gSmmu.va[(0x800 + 4 * slot) / 4] == (0x80000000u | kSid);
++        if (!ok) IOLog("qcom-dwc3: SMMU M0 context readback %x %x %x\n", cb[kCbSctlr / 4], gSmmu.va[(0xc00 + 4 * slot) / 4], gSmmu.va[(0x800 + 4 * slot) / 4]);
++        return ok;
++    }
+     gSmmuTable = IOBufferMemoryDescriptor::withOptions((IOOptionBits)kIODirectionInOut | (IOOptionBits)kIOMemoryPhysicallyContiguous, 4096, 4096);
+     if (!gSmmuTable || gSmmuTable->prepare() != kIOReturnSuccess) return false;
+     uint64_t *table = static_cast<uint64_t *>(gSmmuTable->getBytesNoCopy());
+@@ -424,10 +677,10 @@ bool smmuIdentity() {
+     for (uintptr_t at = reinterpret_cast<uintptr_t>(table); at < reinterpret_cast<uintptr_t>(table) + 4096; at += 64) __asm__ volatile("dc cvac, %0" :: "r"(at) : "memory");
+     barrier();
+     const uint64_t tablePa = gSmmuTable->getPhysicalSegment(0, nullptr, 0);
+-    volatile uint32_t *cb = gSmmu.va + (pages + bank) * 1024;
+     gSmmu.va[(0x1800 + 4 * bank) / 4] = 1;                                      // CBA2R: AArch64
+     gSmmu.va[(0x1000 + 4 * bank) / 4] = 1u << 16 | 0xfu << 12 | 3u << 8;        // CBAR: stage 1 with stage 2 bypass
+-    cb[kCbTcr2 / 4] = 2u | 7u << 15;                                            // 40-bit output, upstream sign extension
++    cb[kCbTcr2 / 4] = oas | 7u << 15;                                           // PA matches IDR2.OAS, upstream sign extension
++    gSmmuTcr2 = cb[kCbTcr2 / 4];
+     cb[kCbTcr / 4] = 28u | 1u << 8 | 1u << 10 | 3u << 12 | 1u << 23;            // walks cacheable inner shareable, 4 KiB, no TTBR1
+     cb[kCbTtbr0 / 4] = (uint32_t)tablePa; cb[kCbTtbr0 / 4 + 1] = (uint32_t)(tablePa >> 32);
+     cb[kCbTtbr1 / 4] = 0; cb[kCbTtbr1 / 4 + 1] = 0;
+@@ -444,6 +697,7 @@ bool smmuIdentity() {
+     barrier();
+     gSmmu.va[(0x800 + 4 * slot) / 4] = 0x80000000u | kSid;
+     barrier();
++    gSmmuCoherentM0 = false;
+     native_usb_stats[7] = slot | bank << 16;
+     gSmmuBank = bank; gSmmuPages = pages;
+     const bool ok = (cb[kCbSctlr / 4] & 1u) && (gSmmu.va[(0xc00 + 4 * slot) / 4] & 255) == bank &&
+@@ -458,6 +712,8 @@ bool smmuIdentity() {
+ class QcomDwc3Nub;
+ static QcomDwc3Nub *volatile gActiveNub;
+ static bool gLineAttached;
++static QcomDwc3HostTracker gUsbHostTracker = {1u, 0u, 0u, 0u, 0u, 0u};
++static void observeDeviceIrq(QcomDwc3Nub *nub);
+ class QcomDwc3Nub : public IOService {
+     OSDeclareDefaultStructors(QcomDwc3Nub)
+     IOInterruptAction action = nullptr;
+@@ -468,6 +724,7 @@ class QcomDwc3Nub : public IOService {
+         QcomDwc3Nub *self = gActiveNub;
+         native_usb_stats[11] = native_usb_stats[11] + 1;
+         if (self && self->action) self->action(self->target, self->refcon, self, 0);
++        observeDeviceIrq(self);
+     }
+     void unmask() {if (gActiveNub == this) armcpu_spi_mask(kIrq, !enabled);}
+ public:
+@@ -540,11 +797,13 @@ public:
+     IOReturn XDCI_POWER_ON() override {
+         native_usb_stats[12] = native_usb_stats[12] + 1;
+         vbusOverride(true);
++        qcom_dwc3_host_tracker_set_power(&gUsbHostTracker, true);
+         native_usb_stats[15] = read(0x70c);
+         return kIOReturnSuccess;
+     }
+     IOReturn XDCI_POWER_OFF() override {
+         native_usb_stats[13] = native_usb_stats[13] + 1;
++        qcom_dwc3_host_tracker_set_power(&gUsbHostTracker, false);
+         vbusOverride(false);
+         return kIOReturnSuccess;
+     }
+@@ -554,6 +813,7 @@ public:
+         fields[0] = 1; fields[1] = 0; fields[2] = 4; fields[3] = 4;
+     }
+     IOReturn XDCI_CONTROLLER_RESET() override {
++        qcom_dwc3_host_tracker_controller_reset(&gUsbHostTracker);
+         const IOReturn result = AppleUSBXDCI::XDCI_CONTROLLER_RESET();
+         native_usb_stats[14] = (uint32_t)result;
+         if (result != kIOReturnSuccess) return result;
+@@ -586,25 +846,446 @@ public:
+ };
+ OSDefineMetaClassAndStructors(QcomDwc3Xdci, AppleUSBXDCI)
+ 
++Region gGlobals, gXhciRegs;
++volatile bool gHostRoleActive;
++volatile uint32_t gCoreTransitioning;
++struct XhciDiagStats {
++    volatile uint32_t secAttached, secPolls, secProgress, secSkip, secFastPolls, secDrains;
++    volatile uint32_t normIman, isoIman;
++    volatile uint64_t normBefore, normAfter, isoBefore, isoAfter;
++    volatile uint32_t dbCmd, dbEp0, dbLastSlot, dbLastTarget;
++    volatile uint32_t dbLastRc;
++} gXhciDiag;
++// The interrupter code below is built only when the class layout names those methods; without it these stay unused.
++[[maybe_unused]] static volatile uint64_t gXhciLastDbAbs;
++static inline uint64_t readReg64LoHi(const volatile uint32_t *at) {
++    const uint64_t low = at[0];
++    return low | (static_cast<uint64_t>(at[1]) << 32);
++}
++static inline bool readDmaWords(uint64_t pa, uint32_t out[4]) {
++    if (!pa || (pa & 3u) || ((pa & 0xfffu) > 4096u - 16u)) return false;
++    if (!pmap_valid_address(pa)) return false;
++    const vm_offset_t kv = phystokv(pa);
++    if (!kv) return false;
++    __asm__ volatile("dmb oshld" ::: "memory");
++    memcpy(out, reinterpret_cast<const void *>(kv), 16);
++    return true;
++}
++static uint32_t gHostQuirksApplied;
++static bool gXhciLoHi;
++static bool gXhciMixed64;
++static bool gPortU3Guard = true;
++// AYN Thor: this build's ArmDTPlatform has no power tree (upstream's armdt_platform_pm_tree), and the kernel link takes no missing symbol.
++// false: the driver keeps the host's ports powered itself. Change this together with ArmDTPlatform.
++static inline bool platformPowerTree() {return false;}
++static bool gUsbSsDisabled;
++static bool gUsbHostOnly;
++static bool gUsbMaxIntrs1;
++static uint32_t gCnrSts = 0xffffffffu;
++static uint32_t gCnrMs;
++static uint32_t gHostPowerForced, gHostPortPmForced, gHostPortPmReassert, gHostPortsSeen, gHostHubsSeen, gHostDevsSeen, gHostClassPmForced;
++static volatile uint32_t gPortU3Blocked, gDbU3Saw, gPortWriteCount;
++struct PortWriteEntry {
++    uint32_t port, oldVal, reqVal, finalVal;
++};
++static PortWriteEntry gPortWriteLog[6];
++static uint32_t gLastIr1Event[4];
++static uint32_t gLastIr1Idx;
++struct XhciFailSnap {
++    uint32_t count, idx, p1, p2;
++    uint32_t ev[4], trb[4], trb1[4], trb2[4], slot[4], ep0[4];
++    uint8_t haveTrb, haveTrb1, haveTrb2, haveSlot, haveEp0;
++};
++static XhciFailSnap gFirstFail, gLastFail, gPreFail, gStuckEp0;
++[[maybe_unused]] static uint32_t gFailCount, gPreFailCount;
++[[maybe_unused]] static uint32_t gLastEp0Db, gLastEp0Prog, gStuckPolls;
++[[maybe_unused]] static uint64_t readSlotDevCtx(uint64_t dcbaaBase, uint32_t slot) {
++    if (!dcbaaBase || !slot || slot > 63u) return 0;
++    const uint64_t entryPa = dcbaaBase + 8ull * slot;
++    uint32_t pair[4];
++    if (!readDmaWords(entryPa & ~15ull, pair)) return 0;
++    const unsigned base = (entryPa & 8ull) ? 2u : 0u;
++    return static_cast<uint64_t>(pair[base]) | (static_cast<uint64_t>(pair[base + 1u]) << 32);
++}
++[[maybe_unused]] static void readTrbChain3(uint64_t pa, XhciFailSnap &snap) {
++    const uint64_t aligned = pa & ~15ull;
++    if (readDmaWords(aligned, snap.trb)) snap.haveTrb = 1u;
++    if (readDmaWords(aligned + 16ull, snap.trb1)) snap.haveTrb1 = 1u;
++    if (readDmaWords(aligned + 32ull, snap.trb2)) snap.haveTrb2 = 1u;
++}
++static bool readRingLastEvent(const volatile uint32_t *ir, uint32_t &outIdx, uint32_t outEv[4]) {
++    if (!ir || (ir[2] & 0xffffu) < 1u) return false;
++    const uint64_t erst = readReg64LoHi(ir + 4) & ~63ull;
++    uint32_t seg[4];
++    if (!readDmaWords(erst, seg)) return false;
++    const uint64_t base = static_cast<uint64_t>(seg[0]) | (static_cast<uint64_t>(seg[1]) << 32);
++    const uint32_t len = seg[2] & 0xffffu;
++    const uint64_t erdp = readReg64LoHi(ir + 6) & ~15ull;
++    if (!base || len < 16u || len > 4096u || erdp < base || erdp - base >= 16ull * len) return false;
++    uint32_t idx = static_cast<uint32_t>((erdp - base) / 16u);
++    idx = idx ? (idx - 1u) : (len - 1u);
++    if (!readDmaWords(base + 16ull * idx, outEv)) return false;
++    outIdx = idx;
++    return true;
++}
++
+ // Host mode: Apple's xHCI driver as it is on a PCI controller, with what Linux's dwc3 host glue requires of the core.
+ class QcomDwc3Xhci : public AppleUSBXHCI {
+     OSDeclareDefaultStructors(QcomDwc3Xhci)
++#if defined(QCOM_DWC3_HAS_XHCI_INTR_HOOKS)
++    IOTimerEventSource *secondaryTimer = nullptr;
++    IOFilterInterruptEventSource *secondaryIsoSource = nullptr;
++    uint64_t lastActivityAbs = 0;
++    uint64_t idleWindowAbs = 0;
++
++    static bool secondaryIsoFilter(OSObject *owner, IOFilterInterruptEventSource *) {
++        auto *host = static_cast<QcomDwc3Xhci *>(owner);
++        if (!host || host->isInactive() || !gHostRoleActive || !gXhciRegs.va || host->getPowerState() != 3) return false;
++        return false;
++    }
++
++    static void secondaryIsoAction(OSObject *owner, IOInterruptEventSource *source, int count) {
++        auto *host = static_cast<QcomDwc3Xhci *>(owner);
++        if (!host || host->isInactive() || !gHostRoleActive || !gXhciRegs.va || host->getPowerState() != 3) return;
++        host->AppleUSBXHCI::isochronousInterrupt(source, count);
++    }
++
++    static void secondaryTimerAction(OSObject *owner, IOTimerEventSource *timer) {
++        auto *host = static_cast<QcomDwc3Xhci *>(owner);
++        if (!host || host->isInactive() || !__atomic_load_n(&gXhciDiag.secAttached, __ATOMIC_ACQUIRE)) return;
++        bool progress = false;
++        if (gXhciRegs.va && gHostRoleActive && host->getPowerState() == 3) progress = host->serviceSecondaryInterrupts();
++        if (!host->isInactive() && __atomic_load_n(&gXhciDiag.secAttached, __ATOMIC_ACQUIRE) && timer) {
++            const uint64_t now = mach_absolute_time();
++            if (progress) host->lastActivityAbs = now;
++            const uint64_t dbAbs = __atomic_load_n(&gXhciLastDbAbs, __ATOMIC_ACQUIRE);
++            const uint64_t latest = dbAbs > host->lastActivityAbs ? dbAbs : host->lastActivityAbs;
++            const bool fast = latest != 0ull && now >= latest && (now - latest) < host->idleWindowAbs;
++            if (fast) {
++                __atomic_fetch_add(&gXhciDiag.secFastPolls, 1u, __ATOMIC_RELAXED);
++                timer->setTimeoutUS(100);
++            } else {
++                timer->setTimeoutMS(4);
++            }
++        }
++    }
++
++    bool serviceSecondaryInterrupts() {
++        const auto *regs = gXhciRegs.va;
++        if (!regs || !gHostRoleActive || __atomic_load_n(&gCoreTransitioning, __ATOMIC_ACQUIRE)) {
++            __atomic_fetch_add(&gXhciDiag.secSkip, 1u, __ATOMIC_RELAXED);
++            return false;
++        }
++        __atomic_fetch_add(&gXhciDiag.secPolls, 1u, __ATOMIC_RELAXED);
++        const uint32_t runtimeOffset = regs[0x18 / 4] & ~31u;
++        const uint32_t count = (regs[1] >> 8) & 0x7ffu;
++        if (runtimeOffset < 0x20 || runtimeOffset > 0x8000 - 0x80 || count < 2) return false;
++        const auto *normal = regs + (runtimeOffset + 0x40) / 4;
++        const auto *iso = regs + (runtimeOffset + 0x60) / 4;
++        const bool normalReady = (normal[2] & 0xffffu) != 0;
++        const bool isoReady = count > 2 && (iso[2] & 0xffffu) != 0;
++        const uint64_t normalBefore = normalReady ? readReg64LoHi(normal + 6) : 0;
++        const uint64_t isoBefore = isoReady ? readReg64LoHi(iso + 6) : 0;
++        gXhciDiag.normIman = normalReady ? normal[0] : 0;
++        gXhciDiag.isoIman = isoReady ? iso[0] : 0;
++        gXhciDiag.normBefore = normalBefore;
++        gXhciDiag.isoBefore = isoBefore;
++        // Pre-ioInterrupt peek on ir1 to capture SETUP/DATA/STATUS TRBs and Cycle bits before AppleUSBXHCI retires them.
++        const uint32_t capLen = regs[0] & 0xffu;
++        const uint32_t hcc1 = regs[0x10 / 4];
++        const uint32_t maxSlots = regs[1] & 0xffu;
++        const volatile uint32_t *op = (capLen >= 0x20u && capLen <= 0x100u && !(capLen & 3u)) ? (regs + capLen / 4) : nullptr;
++        if (normalReady && (normal[2] & 0xffffu) >= 1u) {
++            const uint64_t erst = readReg64LoHi(normal + 4) & ~63ull;
++            uint32_t seg[4];
++            if (readDmaWords(erst, seg)) {
++                const uint64_t base = static_cast<uint64_t>(seg[0]) | (static_cast<uint64_t>(seg[1]) << 32);
++                const uint32_t len = seg[2] & 0xffffu;
++                const uint64_t erdp = normalBefore & ~15ull;
++                if (base && len >= 16u && len <= 4096u && erdp >= base && erdp - base < 16ull * len) {
++                    const uint32_t curIdx = static_cast<uint32_t>((erdp - base) / 16u);
++                    uint32_t pev[4];
++                    if (readDmaWords(erdp, pev)) {
++                        const uint32_t evType = (pev[3] >> 10) & 63u;
++                        const uint32_t cc = pev[2] >> 24;
++                        if (evType == 32u && cc != 1u && cc != 13u && cc != 21u && !gPreFail.count) {
++                            XhciFailSnap snap = {};
++                            snap.idx = curIdx;
++                            memcpy(snap.ev, pev, 16);
++                            const uint64_t trbPa = static_cast<uint64_t>(pev[0]) | (static_cast<uint64_t>(pev[1]) << 32);
++                            readTrbChain3(trbPa, snap);
++                            if (op) {
++                                snap.p1 = op[0x400 / 4];
++                                snap.p2 = op[0x410 / 4];
++                                const uint32_t slot = pev[3] >> 24;
++                                const uint64_t dcbaaBase = readReg64LoHi(op + 0x30 / 4) & ~63ull;
++                                if (slot >= 1u && slot <= maxSlots) {
++                                    const uint64_t devCtx = readSlotDevCtx(dcbaaBase, slot);
++                                    const uint32_t stride = (hcc1 & (1u << 2)) ? 64u : 32u;
++                                    if (devCtx && !(devCtx & 63u)) {
++                                        if (readDmaWords(devCtx, snap.slot)) snap.haveSlot = 1u;
++                                        if (readDmaWords(devCtx + stride, snap.ep0)) snap.haveEp0 = 1u;
++                                    }
++                                }
++                            }
++                            snap.count = ++gPreFailCount;
++                            gPreFail = snap;
++                        }
++                    }
++                }
++            }
++        }
++        // SM8550 routes a single SPI (kIrq) to Interrupter 0. Service the normal (1) and isochronous (2) rings on the xHCI work loop.
++        if (isoReady && secondaryIsoSource) {
++            secondaryIsoFilter(this, secondaryIsoSource);
++            secondaryIsoAction(this, secondaryIsoSource, 0);
++        }
++        if (normalReady) {
++            uint64_t passBefore = normalBefore;
++            for (uint32_t pass = 0; pass < 16u; ++pass) {
++                AppleUSBXHCI::ioInterrupt(nullptr, 0);
++                const uint64_t passAfter = readReg64LoHi(normal + 6);
++                if (!((passBefore ^ passAfter) & ~15ull) && !(normal[0] & 1u)) break;
++                __atomic_fetch_add(&gXhciDiag.secDrains, 1u, __ATOMIC_RELAXED);
++                passBefore = passAfter;
++            }
++        }
++        const uint64_t normalAfter = normalReady ? readReg64LoHi(normal + 6) : 0;
++        const uint64_t isoAfter = isoReady ? readReg64LoHi(iso + 6) : 0;
++        gXhciDiag.normAfter = normalAfter;
++        gXhciDiag.isoAfter = isoAfter;
++        if (((normalBefore ^ normalAfter) & ~15ull) || ((isoBefore ^ isoAfter) & ~15ull)) {
++            __atomic_fetch_add(&gXhciDiag.secProgress, 1u, __ATOMIC_RELAXED);
++            if (((normalBefore ^ normalAfter) & ~15ull) && (normal[2] & 0xffffu) >= 1u) {
++                const uint64_t erst = readReg64LoHi(normal + 4) & ~63ull;
++                uint32_t seg[4];
++                if (readDmaWords(erst, seg)) {
++                    const uint64_t base = static_cast<uint64_t>(seg[0]) | (static_cast<uint64_t>(seg[1]) << 32);
++                    const uint32_t len = seg[2] & 0xffffu;
++                    const uint64_t erdp = normalAfter & ~15ull;
++                    if (base && len >= 16u && len <= 4096u && erdp >= base && erdp - base < 16ull * len) {
++                        const uint32_t endIdx = static_cast<uint32_t>((erdp - base) / 16u);
++                        const uint64_t prev = normalBefore & ~15ull;
++                        uint32_t steps = 1u;
++                        uint32_t startIdx = endIdx ? (endIdx - 1u) : (len - 1u);
++                        if (prev >= base && prev - base < 16ull * len) {
++                            const uint32_t prevIdx = static_cast<uint32_t>((prev - base) / 16u);
++                            const uint32_t delta = (endIdx + len - prevIdx) % len;
++                            if (delta > 0u) {
++                                steps = delta > 16u ? 16u : delta;
++                                startIdx = (endIdx + len - steps) % len;
++                            }
++                        }
++                        for (uint32_t s = 0; s < steps; ++s) {
++                            const uint32_t idx = (startIdx + s) % len;
++                            uint32_t ev[4];
++                            if (!readDmaWords(base + 16ull * idx, ev)) continue;
++                            gLastIr1Idx = idx;
++                            memcpy(gLastIr1Event, ev, 16);
++                            const uint32_t evType = (ev[3] >> 10) & 63u;
++                            const uint32_t cc = ev[2] >> 24;
++                            if (evType == 32u && cc != 1u && cc != 13u && cc != 21u) {
++                                XhciFailSnap snap = {};
++                                snap.idx = idx;
++                                memcpy(snap.ev, ev, 16);
++                                const uint64_t trbPa = static_cast<uint64_t>(ev[0]) | (static_cast<uint64_t>(ev[1]) << 32);
++                                readTrbChain3(trbPa, snap);
++                                if (op) {
++                                    snap.p1 = op[0x400 / 4];
++                                    snap.p2 = op[0x410 / 4];
++                                    const uint32_t slot = ev[3] >> 24;
++                                    const uint64_t dcbaaBase = readReg64LoHi(op + 0x30 / 4) & ~63ull;
++                                    if (slot >= 1u && slot <= maxSlots) {
++                                        const uint64_t devCtx = readSlotDevCtx(dcbaaBase, slot);
++                                        const uint32_t stride = (hcc1 & (1u << 2)) ? 64u : 32u;
++                                        if (devCtx && !(devCtx & 63u)) {
++                                            if (readDmaWords(devCtx, snap.slot)) snap.haveSlot = 1u;
++                                            if (readDmaWords(devCtx + stride, snap.ep0)) snap.haveEp0 = 1u;
++                                        }
++                                    }
++                                }
++                                snap.count = ++gFailCount;
++                                gLastFail = snap;
++                                if (!gFirstFail.count) gFirstFail = snap;
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        // Stuck-EP0 snapshot (captures live USB 2.0 SETUP/DATA/STATUS TRBs when ir1 never advances).
++        const uint32_t curDbEp0 = gXhciDiag.dbEp0;
++        const uint32_t curProg = gXhciDiag.secProgress;
++        if (curDbEp0 && (curDbEp0 != gLastEp0Db || curProg != gLastEp0Prog)) {
++            gLastEp0Db = curDbEp0;
++            gLastEp0Prog = curProg;
++            gStuckPolls = 0u;
++        } else if (curDbEp0 && curProg == gLastEp0Prog && gStuckPolls < 60u) {
++            if (++gStuckPolls == 50u && op) {
++                XhciFailSnap snap = {};
++                snap.p1 = op[0x400 / 4];
++                snap.p2 = op[0x410 / 4];
++                const uint64_t dcbaaBase = readReg64LoHi(op + 0x30 / 4) & ~63ull;
++                const uint64_t devCtx = readSlotDevCtx(dcbaaBase, 1u);
++                const uint32_t stride = (hcc1 & (1u << 2)) ? 64u : 32u;
++                if (devCtx && !(devCtx & 63u)) {
++                    if (readDmaWords(devCtx, snap.slot)) snap.haveSlot = 1u;
++                    if (readDmaWords(devCtx + stride, snap.ep0)) {
++                        snap.haveEp0 = 1u;
++                        const uint64_t deq = (static_cast<uint64_t>(snap.ep0[2]) & ~15ull) | (static_cast<uint64_t>(snap.ep0[3]) << 32);
++                        readTrbChain3(deq, snap);
++                    }
++                }
++                snap.count = curDbEp0;
++                snap.idx = curProg;
++                gStuckEp0 = snap;
++            }
++        }
++        return (((normalBefore ^ normalAfter) & ~15ull) != 0ull) || (((isoBefore ^ isoAfter) & ~15ull) != 0ull);
++    }
++#endif
+ public:
++#if defined(QCOM_DWC3_HAS_XHCI_INTR_HOOKS)
++    bool start(IOService *provider) override {
++        if (!AppleUSBXHCI::start(provider)) return false;
++        nanoseconds_to_absolutetime(20000000ULL, &idleWindowAbs);
++        lastActivityAbs = mach_absolute_time();
++        if (gUsbMaxIntrs1) {
++            __atomic_store_n(&gXhciDiag.secAttached, 0u, __ATOMIC_RELEASE);
++            return true;
++        }
++        IOWorkLoop *loop = getWorkLoop();
++        secondaryIsoSource = IOFilterInterruptEventSource::filterInterruptEventSource(
++            this, secondaryIsoAction, secondaryIsoFilter, nullptr, 2);
++        secondaryTimer = IOTimerEventSource::timerEventSource(this, secondaryTimerAction);
++        if (!loop || !secondaryIsoSource || !secondaryTimer ||
++            loop->addEventSource(secondaryIsoSource) != kIOReturnSuccess ||
++            loop->addEventSource(secondaryTimer) != kIOReturnSuccess) {
++            if (secondaryTimer && secondaryTimer->getWorkLoop()) secondaryTimer->getWorkLoop()->removeEventSource(secondaryTimer);
++            if (secondaryIsoSource && secondaryIsoSource->getWorkLoop()) secondaryIsoSource->getWorkLoop()->removeEventSource(secondaryIsoSource);
++            OSSafeReleaseNULL(secondaryTimer);
++            OSSafeReleaseNULL(secondaryIsoSource);
++            __atomic_store_n(&gXhciDiag.secAttached, 0u, __ATOMIC_RELEASE);
++            AppleUSBXHCI::stop(provider);
++            return false;
++        }
++        __atomic_store_n(&gXhciDiag.secAttached, 1u, __ATOMIC_RELEASE);
++        secondaryTimer->setTimeoutMS(4);
++        return true;
++    }
++
++    void stop(IOService *provider) override {
++        __atomic_store_n(&gXhciDiag.secAttached, 0u, __ATOMIC_RELEASE);
++        if (secondaryTimer) {
++            secondaryTimer->disable();
++            secondaryTimer->cancelTimeout();
++            if (IOWorkLoop *loop = secondaryTimer->getWorkLoop()) loop->removeEventSource(secondaryTimer);
++            OSSafeReleaseNULL(secondaryTimer);
++        }
++        if (secondaryIsoSource) {
++            secondaryIsoSource->disable();
++            if (IOWorkLoop *loop = secondaryIsoSource->getWorkLoop()) loop->removeEventSource(secondaryIsoSource);
++            OSSafeReleaseNULL(secondaryIsoSource);
++        }
++        AppleUSBXHCI::stop(provider);
++    }
++
++    IOReturn ringDoorbell(uint32_t slot, uint32_t target) override {
++        if (slot != 0u && gXhciRegs.va) {
++            const uint32_t capLen = gXhciRegs.va[0] & 0xffu;
++            if (capLen >= 0x20u && capLen <= 0x100u && !(capLen & 3u)) {
++                volatile uint32_t *op = gXhciRegs.va + capLen / 4;
++                const uint32_t p1 = op[0x400 / 4];
++                const uint32_t p2 = op[0x410 / 4];
++                const bool p1U3 = ((p1 & 3u) == 3u) && (((p1 >> 5) & 0xfu) == 3u);
++                const bool p2U3 = ((p2 & 3u) == 3u) && (((p2 >> 5) & 0xfu) == 3u);
++                if (p1U3 || p2U3) {
++                    __atomic_fetch_add(&gDbU3Saw, 1u, __ATOMIC_RELAXED);
++                    if (gPortU3Guard && p2U3) {
++                        op[0x410 / 4] = (p2 & 0x0e00c200u) | (1u << 16);
++                        barrier();
++                        IODelay(200);
++                    }
++                }
++            }
++        }
++        __asm__ volatile("dmb oshst" ::: "memory");
++        const IOReturn result = AppleUSBXHCI::ringDoorbell(slot, target);
++        if (result == kIOReturnSuccess && gXhciRegs.va) {
++            const uint32_t base = gXhciRegs.va[0x14 / 4] & ~3u;
++            const uint32_t slots = gXhciRegs.va[1] & 0xffu;
++            if (slot <= slots && base >= 0x20 && base <= 0x7ffc - slot * 4) {
++                (void)gXhciRegs.va[base / 4 + slot];
++            }
++        }
++        if (result == kIOReturnSuccess) __atomic_store_n(&gXhciLastDbAbs, mach_absolute_time(), __ATOMIC_RELEASE);
++        if (!slot) __atomic_fetch_add(&gXhciDiag.dbCmd, 1u, __ATOMIC_RELAXED);
++        else if ((target & 0xffu) == 1u) __atomic_fetch_add(&gXhciDiag.dbEp0, 1u, __ATOMIC_RELAXED);
++        gXhciDiag.dbLastSlot = slot;
++        gXhciDiag.dbLastTarget = target;
++        gXhciDiag.dbLastRc = static_cast<uint32_t>(result);
++        return result;
++    }
++#endif
+     // Once the ports exist the family leaves the controller's power to them, and an idle port lets it fall to off: a halted controller reports
+     // no attach, and what wakes it on Apple's hardware is the Type-C transport's cable report, which this class does not have. The role follows
+     // the port manager, so this controller exists only with a peripheral on the cable: kPowerStateOn for as long as it exists.
+     uint32_t XHCI_DESIRED_POWER() override {return 3;}
+     // write-64-hi-lo-quirk: a 64-bit register is two 32-bit accesses, the high half written first.
++#if defined(XHCI_READ32)
++    uint32_t XHCI_READ32(void *base, uint32_t offset) override {
++        volatile uint32_t *at = reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(base) + offset);
++        uint32_t val = *at;
++        if (gUsbMaxIntrs1) {
++            const uint32_t rel = (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(base)) + offset) & 0x3fffu;
++            if (rel == 0x4u) val = (val & ~(0x7ffu << 8)) | (1u << 8);
++        }
++        return val;
++    }
++#endif
+     uint64_t XHCI_READ64(void *base, uint32_t offset) override {
+         volatile uint32_t *at = reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(base) + offset);
+         const uint64_t low = at[0];
+         return low | (uint64_t)at[1] << 32;
+     }
+-    void XHCI_WRITE64(void *base, uint32_t offset, uint64_t value) override {
++#if defined(XHCI_WRITE32)
++    void XHCI_WRITE32(void *base, uint32_t offset, uint32_t value) override {
+         volatile uint32_t *at = reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(base) + offset);
+-        at[1] = (uint32_t)(value >> 32);
++        const uint32_t rel = (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(base)) + offset) & 0x3fffu;
++        uint32_t finalVal = value;
++        if (rel == 0x420u || rel == 0x430u) {
++            const uint32_t oldVal = *at;
++            const bool activeConn = (oldVal & 3u) == 3u;
++            const bool reqSuspendU3 = ((value & (1u << 9)) != 0u) && ((value & (1u << 16)) != 0u) && (((value >> 5) & 0xfu) == 3u);
++            if (gPortU3Guard && activeConn && reqSuspendU3) {
++                finalVal = value & ~(1u << 16);
++                __atomic_fetch_add(&gPortU3Blocked, 1u, __ATOMIC_RELAXED);
++            }
++            const uint32_t idx = __atomic_fetch_add(&gPortWriteCount, 1u, __ATOMIC_RELAXED) % 6u;
++            gPortWriteLog[idx] = {(rel == 0x420u) ? 1u : 2u, oldVal, value, finalVal};
++        }
++        *at = finalVal;
+         barrier();
+-        at[0] = (uint32_t)value;
++    }
++#endif
++    void XHCI_WRITE64(void *base, uint32_t offset, uint64_t value) override {
++        volatile uint32_t *at = reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(base) + offset);
++        bool writeLoFirst = gXhciLoHi;
++        if (gXhciMixed64) {
++            const uint32_t rel = static_cast<uint32_t>(offset & 0x3fffu);
++            const uint32_t rts = gXhciRegs.va ? (gXhciRegs.va[0x18 / 4] & ~0x1fu) : 0x1000u;
++            const bool isErstba = (rts != 0u) && (rel >= rts + 0x20u) && (((rel - rts) & 0x1fu) == 0x10u);
++            writeLoFirst = !isErstba;
++        }
++        if (writeLoFirst) {
++            at[0] = (uint32_t)value;
++            barrier();
++            at[1] = (uint32_t)(value >> 32);
++        } else {
++            at[1] = (uint32_t)(value >> 32);
++            barrier();
++            at[0] = (uint32_t)value;
++        }
+         barrier();
+     }
+ };
+@@ -626,19 +1307,289 @@ bool bringUp() {
+     stage(5);
+     if (!smmuIdentity()) {stage(-5); return false;}
+     stage(6);
+-    if (!repeater(true, false)) {stage(-6); return false;}
++    gUsbHostOnly = usbHostOnlyArg();
++    gUsbMaxIntrs1 = usbMaxIntrs1Arg();
++    if (!repeater(true, gUsbHostOnly)) {stage(-6); return false;}
++    stage(7);
++    resetAndInitEusb2Phy();
++    uint32_t usbSs = 1u;
++    PE_parse_boot_argn("usb-ss", &usbSs, sizeof usbSs);
++    gUsbSsDisabled = (usbSs == 0u);
++    gSuperSpeed = !gUsbSsDisabled && superSpeedInit();
++    if (gSuperSpeed) selectPipeClock();
++    else selectUtmiClock();
++    stage(8);
++    Region window = {};
++    if (!mapRegion(window, kAppleWindow, 0x1000)) {stage(-8); return false;}
++    const uint32_t id = window.va[0x120 / 4];
++    native_usb_stats[1] = id;
++    window.map->release();
++    if ((id & 0xffff0000u) != 0x55330000u && (id & 0xffff0000u) != 0x33310000u && (id & 0xffff0000u) != 0x33320000u) {stage(-9); return false;}
++    stage(9);
++    return true;
++}
++// usb2: the S9U bring-up. Reads first; every write class only after the reads that justify it (NOTES 2.2 lists them).
++uint32_t s9uUptime() {uint64_t ns = 0; absolutetime_to_nanoseconds(mach_absolute_time(), &ns); return (uint32_t)(ns / 1000000000ull);}
++bool s9uFail(int step) {native_s9u_udev[0] = (uint32_t)step; return false;}
++bool s9uGccGate() {
++    const volatile uint32_t *g = gGcc.va;
++    uint32_t cbcr[8];
++    for (unsigned i = 0; i < 8; ++i) cbcr[i] = g[s9u_usb_cbcr[i] / 4];
++    return s9u_usb_core_readable(g[S9U_USB_GDSC_USB30 / 4], g[S9U_USB_GDSC_PHY / 4], g[S9U_USB_BCR / 4], s9u_usb_cbcr_mask(cbcr)) &&
++           !(g[0x12000 / 4] & 1u);
++}
++// The PTN3222 reset line, PM8550VS_D gpio4 (block 0x8b00), through EE 0's observer channel, read only: the S9uUsbRo.h decoder.
++int s9uGpio4() {
++#if SHENG_BOARD_NO_PMIC
++    return -30;   // T80, Thor: no arbiter map; bringUpS9u refuses (-23)
++#endif
++    Region core = {}, obs = {};
++    int apid = -3;
++    if (mapRegion(core, S9U_USB_SPMI_CORE, S9U_USB_SPMI_CORE_SIZE)) apid = s9u_usb_find_apid(core.va, S9U_USB_PPID_GPIO4);
++    if (core.map) core.map->release();
++    if (apid < 0) return apid - 10;
++    if (!mapRegion(obs, S9U_USB_SPMI_OBS, ((uint64_t)0x20 * (uint64_t)(apid + 1) + 0xfff) & ~0xfffull)) return -20;
++    uint8_t r[8] = {};
++    int bad = 0;
++    for (unsigned i = 0; i < 8; ++i) if (s9u_usb_obs_read(obs.va, apid, s9u_usb_pmic_regs[i], &r[i], 100000)) ++bad;
++    obs.map->release();
++    if (bad) return -21;
++    uint32_t lo = 0, hi = 0;
++    s9u_usb_pack8(r, &lo, &hi);
++    return (int)s9u_usb_pmic_state(lo, hi);
++}
++bool s9uPtnRead(GeniI2c *bus, volatile uint32_t *se, uint8_t r[7]) {
++    for (unsigned i = 0; i < 7; ++i) {
++        if (geni_i2c_start_read(bus, s9u_ptn_regs[i]) || !i2cFinish(bus, se)) {native_s9u_udev[12] = bus->error_status | (1u + i) << 24; return false;}
++        r[i] = bus->data;
++    }
++    return true;
++}
++// PTN3222 on QUP wrap1 SE6, address 0x4f: the pins and the serial engine clock for the transfer, the engine set up as upstream's
++// retimerInit does it, then read 04..0a, write only the DT overrides (06 07 08 0a) that differ, and read back. Until the first PTN3222
++// write, a failure puts the pins and the vote back as they were read.
++bool s9uPtn() {
++    volatile uint32_t *s = native_s9u_udev;
++    Region tlmm = {}, engine = {};
++    if (!mapRegion(tlmm, S9U_USB_TLMM, 0x32000)) return s9uFail(-24);
++    volatile uint32_t *pa = tlmm.va + S9U_UDEV_PIN_A * 0x1000 / 4, *pb = tlmm.va + S9U_UDEV_PIN_B * 0x1000 / 4;
++    const uint32_t ca = pa[0], cb = pb[0];
++    s[3] = s9u_usb_pin_word(ca, pa[1]); s[4] = s9u_usb_pin_word(cb, pb[1]);
++    if (!s9u_pin_ok(ca, pa[1], S9U_UDEV_CFG_A) || !s9u_pin_ok(cb, pb[1], S9U_UDEV_CFG_B)) {tlmm.map->release(); return s9uFail(-24);}
++    s[1] |= 8;
++    volatile uint32_t *vote = gGcc.va + S9U_UDEV_VOTE / 4;
++    // gcc1: two readings in a row that agree, or no answer. The vote is dropped again only when it is known to be ours.
++    auto voteWord = [&](uint32_t &word) {
++        uint32_t last = *vote;
++        for (unsigned i = 1; i < 8; ++i) {
++            word = *vote;
++            if (word == last) return true;
++            last = word;
++        }
++        return false;
++    };
++    uint32_t vote0 = 0;
++    if (!voteWord(vote0) || (vote0 & S9U_UDEV_VOTE_WRAP) != S9U_UDEV_VOTE_WRAP) {tlmm.map->release(); return s9uFail(-25);}
++    bool ours = false;
++    auto undo = [&](int step) {
++        pa[0] = ca; pb[0] = cb; barrier();
++        if (ours) sm8550_gcc_update32(vote, S9U_UDEV_VOTE_SE6, 0);
++        if (engine.map) engine.map->release();
++        tlmm.map->release();
++        return s9uFail(step);
++    };
++    // After false nobody knows whose bit it is, if it is set at all: it stays as it is. The worst case is one clock on until the reboot.
++    if (!(vote0 & S9U_UDEV_VOTE_SE6) && !(ours = sm8550_gcc_update32(vote, 0, S9U_UDEV_VOTE_SE6))) return undo(-25);
++    if (!waitBits(gGcc.va + S9U_UDEV_CBCR / 4, 0x80000000u, 0, 10)) return undo(-25);
++    s[1] |= 16;
++    if (!mapRegion(engine, S9U_UDEV_SE6, S9U_UDEV_SE6_SIZE)) return undo(-26);
++    volatile uint32_t *se = engine.va;
++    s[5] = se[GENI_FW_REVISION / 4];
++    if (!s9u_se_proto_i2c(s[5])) return undo(-26);
++    s[1] |= 32;
++    uint32_t dfsr[8];
++    for (unsigned i = 0; i < 8; ++i) dfsr[i] = gGcc.va[(S9U_UDEV_RCG + 0x1c + 4 * i) / 4];
++    const unsigned level = s9u_dfs_xo_level(dfsr);
++    if (level == 8) return undo(-27);
++    s[1] |= 64;
++    pa[0] = S9U_UDEV_CFG_A; pb[0] = S9U_UDEV_CFG_B; barrier();
++    se[0x28 / 4] = se[0x28 / 4] | 0x7fu;
++    se[0xe30 / 4] = se[0xe30 / 4] | 0xfu;
++    se[0x24 / 4] = 0x7fu;
++    se[0x20 / 4] = 1u;
++    se[0xe18 / 4] = 0;
++    se[0xe1c / 4] = se[0xe1c / 4] | 0xcu;
++    se[0x7c / 4] = level;
++    se[GENI_CLK_CFG / 4] = 7u << 4 | 1u;                                       // 100 kHz from 19.2 MHz (geni_i2c_clk_map_19p2mhz)
++    se[GENI_SCL_COUNTERS / 4] = 10u << 20 | 12u << 10 | 26u;
++    barrier();
++    static GeniI2c bus;
++    const GeniIo io = {i2cRead, i2cWrite, const_cast<uint32_t *>(engine.va)};
++    uint32_t config = 0;
++    if (geni_i2c_prepare(&bus, &io, S9U_UDEV_PTN, &config)) {s[12] = config; return undo(-28);}
++    uint8_t r[7] = {};
++    if (!s9uPtnRead(&bus, se, r)) return undo(-29);
++    s[6] = s9u_ptn_pack(r, 0); s[7] = s9u_ptn_pack(r, 1);
++    if (!s9u_ptn_id_ok(r)) return undo(-30);
++    s[1] |= 128;
++    const unsigned plan = s9u_ptn_plan(r);
++    s[8] = plan;
++    for (unsigned i = 0; i < 4; ++i) {
++        if (!(plan & (1u << i))) continue;
++        if (!retimerWrite(&bus, se, s9u_ptn_override[i].reg, s9u_ptn_override[i].value)) {
++            s[12] = bus.error_status | (8u + i) << 24; engine.map->release(); tlmm.map->release(); return s9uFail(-31);
++        }
++        s[9] |= 1u << i;
++    }
++    uint8_t after[7] = {};
++    const bool read = s9uPtnRead(&bus, se, after);
++    s[10] = s9u_ptn_pack(after, 0); s[11] = s9u_ptn_pack(after, 1);
++    engine.map->release(); tlmm.map->release();
++    if (!read || !s9u_ptn_done(after)) return s9uFail(-32);
++    return true;
++}
++// usb3 (B4b83, mac-gpu/usb3/NOTES.md): the S9U board's SMMU step in place of upstream smmuIdentity(). B4b82 stopped there (st=-41)
++// without saying which refusal fired. The loader's firmware leaves an exact SMR for a stream its DXE drivers used (UFS 0x60 measured,
++// ShengUfs takes it over; the loader's UsbConfigDxe is shipped with its IOMMU detach at ExitBootServices removed), and upstream refuses
++// any existing 0x40 entry. S9uUsbSmmu.h (host-tested) takes an exact 0x40 entry over in place (S2CR to our bank, SMR kept: the stream
++// is never unmatched), refuses a masked one or a bad S2CR, and programs upstream's identity context unchanged (stage 1, DRAM in 1 GiB
++// Normal write-back inner shareable blocks: the coherence Apple's controller driver relies on). The USB core is halted and was just
++// reset by clocksAndResets(), so no USB DMA is in flight.
++// native_s9u_usmmu: [0] code (S9uUsbSmmu.h: 1 fresh slot, 2 taken over; negative = refusal or failed step; 0 = not reached), [1] [2]
++// IDR0 IDR1, [3] matches | valid << 8 | translate << 16 | banks skipped << 24, [4] [5] first matching SMR / S2CR as found, [6] slot |
++// bank << 16 (ffff = none), [7] [8] table PA lo / hi, [9] [10] [11] S2CR / SMR / SCTLR read back, [12] duplicate slots 1 | 2 << 16,
++// [13] sCR0, [14] sGFSR (both read only, before the plan), [15] undo (S9U_SM_UNDONE and S9U_SM_LEFT_*). Defined at file scope next to native_s9u_udev (an extern "C" variable inside
++// this unnamed namespace would get internal linkage and BootLog.c's weak import would stay null).
++uint32_t s9uSmmuRd(void *, uint32_t offset) {return gSmmu.va[offset / 4];}
++void s9uSmmuWr(void *, uint32_t offset, uint32_t value) {gSmmu.va[offset / 4] = value; barrier();}
++void s9uSmmuDelay(void *, unsigned us) {IODelay(us);}
++// usb3: the plan alone, before the first USB write, so that a refusal known from the tables leaves the part, the clocks and the votes alone.
++// s9uSmmuIdentity plans again. Reads only; [0] stays 0 when it passes.
++bool s9uSmmuLook() {
++    volatile uint32_t *u = native_s9u_usmmu;
++    if (!gSmmu.va && !mapRegion(gSmmu, kSmmu, 0xd0000)) {u[0] = (uint32_t)S9U_SM_MAP; return false;}
++    AppsSmmuLock guard;
++    if (!sm8550_apps_smmu_lock || !guard.ready()) {u[0] = (uint32_t)S9U_SM_LOCK; return false;}
++    const s9u_smmu_io io = {nullptr, s9uSmmuRd, s9uSmmuWr, s9uSmmuDelay};
++    const s9u_smmu_plan p = s9u_smmu_plan_usb(&io, kSid);
++    u[1] = p.idr0; u[2] = p.idr1;
++    u[3] = (p.matches & 255u) | (p.valid & 255u) << 8 | (p.translate & 255u) << 16 | (p.tried & 255u) << 24;
++    u[4] = p.msmr; u[5] = p.ms2cr; u[6] = (p.slot & 0xffffu) | (p.bank & 0xffffu) << 16;
++    u[0] = (uint32_t)p.code;
++    return !p.code;
++}
++bool s9uSmmuIdentity() {
++    volatile uint32_t *u = native_s9u_usmmu;
++    if (!gSmmu.va && !mapRegion(gSmmu, kSmmu, 0xd0000)) {u[0] = (uint32_t)S9U_SM_MAP; return false;}
++    AppsSmmuLock guard;
++    if (!sm8550_apps_smmu_lock || !guard.ready()) {u[0] = (uint32_t)S9U_SM_LOCK; return false;}   // held to the end: plan, second plan and stores
++    u[13] = gSmmu.va[0x0 / 4]; u[14] = gSmmu.va[0x48 / 4];
++    const s9u_smmu_io io = {nullptr, s9uSmmuRd, s9uSmmuWr, s9uSmmuDelay};
++    s9u_smmu_plan p = s9u_smmu_plan_usb(&io, kSid);
++    u[1] = p.idr0; u[2] = p.idr1;
++    u[3] = (p.matches & 255u) | (p.valid & 255u) << 8 | (p.translate & 255u) << 16 | (p.tried & 255u) << 24;
++    u[4] = p.msmr; u[5] = p.ms2cr; u[6] = (p.slot & 0xffffu) | (p.bank & 0xffffu) << 16;
++    u[12] = (p.mslot[1] & 0xffffu) | (p.mslot[2] & 0xffffu) << 16;
++    if (p.code) {u[0] = (uint32_t)p.code; return false;}
++    if (!gSmmuTable) {
++        gSmmuTable = IOBufferMemoryDescriptor::withOptions((IOOptionBits)kIODirectionInOut | (IOOptionBits)kIOMemoryPhysicallyContiguous, 4096, 4096);
++        if (!gSmmuTable || gSmmuTable->prepare() != kIOReturnSuccess) {u[0] = (uint32_t)S9U_SM_TABLE; return false;}
++        uint64_t *table = static_cast<uint64_t *>(gSmmuTable->getBytesNoCopy());
++        bzero(table, 4096);
++        for (uint64_t i = 2; i < 64; ++i) table[i] = i << 30 | 1ull << 11 | 1ull << 10 | 3ull << 8 | 1ull << 6 | 1ull;   // upstream's identity blocks, not global
++        for (uintptr_t at = reinterpret_cast<uintptr_t>(table); at < reinterpret_cast<uintptr_t>(table) + 4096; at += 64) __asm__ volatile("dc cvac, %0" :: "r"(at) : "memory");
++        barrier();
++    }
++    const uint64_t tablePa = gSmmuTable->getPhysicalSegment(0, nullptr, 0);
++    u[7] = (uint32_t)tablePa; u[8] = (uint32_t)(tablePa >> 32);
++    const int r = s9u_smmu_program(&io, &p, kSid, tablePa);
++    u[9] = p.rb_s2cr; u[10] = p.rb_smr; u[11] = p.rb_sctlr; u[15] = p.undo;   // the table is never freed: a route left over still leads to it
++    u[0] = (uint32_t)r;
++    if (r != S9U_SM_FRESH && r != S9U_SM_TAKEOVER) return false;
++    native_usb_stats[7] = p.slot | p.bank << 16;
++    gSmmuBank = p.bank; gSmmuPages = p.pages;
++    return true;
++}
++bool bringUpS9u() {
++    volatile uint32_t *s = native_s9u_udev;
++    stage(1);
++    if (!mapRegion(gGcc, kGcc, 0x1f0000) || !mapRegion(gTcsrMap, kTcsr, 0x1000) || !mapRegion(gPhy, kPhy, 0x1000) ||
++        !mapRegion(gScratch, kQscratch & ~0xfffull, 0x1000)) {stage(-1); return s9uFail(-20);}
++    gScratch.va += (kQscratch & 0xfff) / 4;
++    if (!s9uGccGate()) return s9uFail(-21);
++    s[1] |= 1;
++    Region window = {};
++    if (!mapRegion(window, kAppleWindow, 0x1000)) return s9uFail(-22);
++    const uint32_t id0 = window.va[0x120 / 4];
++    window.map->release();
++    if (!s9u_usb_id_ok(id0)) return s9uFail(-22);
++    s[1] |= 2;
++    const int g4 = s9uGpio4();
++    s[2] = (uint32_t)g4;
++    if (g4 != S9U_UDEV_GPIO4_OK) return s9uFail(-23);
++    s[1] |= 4;
++    s[0] = 2;
++    // usb3: the look at the SMMU and the two votes come before the first USB write (s9uPtn's pins, clock and part).
++    if (!s9uSmmuLook()) {stage(-5); return s9uFail(-41);}
++    stage(2);
++    if (!powerRails()) {s[12] = native_usb_stats[9]; stage(-2); return s9uFail(-39);}   // the row's ierr: with st=-39 it is this word, not GENI's
++    if (!s9uPtn()) return false;
++    s[0] = 3;
++    stage(4);
++    if (!clocksAndResets()) {stage(-4); return s9uFail(-40);}
++    stage(5);
++    if (!s9uSmmuIdentity()) {stage(-5); return s9uFail(-41);}   // usb3: the board planner, reason in native_s9u_usmmu
+     stage(7);
+     phyInit();
+     IOSleep(2);
+-    gSuperSpeed = superSpeedInit();
+-    if (!gSuperSpeed) selectUtmiClock();
++    gSuperSpeed = false;
++    gUsbSsDisabled = true;        // usbhost: no QMP, no PS5169
++    gUsbHostOnly = gS9uHost;
++    selectUtmiClock();
++    stage(8);
++    if (!mapRegion(window, kAppleWindow, 0x1000)) {stage(-8); return s9uFail(-42);}
++    const uint32_t id = window.va[0x120 / 4];
++    native_usb_stats[1] = id;
++    window.map->release();
++    if (!s9u_usb_id_ok(id)) {stage(-9); return s9uFail(-43);}
++    stage(9);
++    s[0] = 4;
++    return true;
++}
++// AYN Thor, USB 2 host. full false: reads only (GCC, and the plan for the SMMU). full: rails L1E L3E L15B L5B at their device tree values,
++// XO and SN2 votes, GDSCs, clocks, the SMMU entry, the eUSB2 PHY. No QMP PHY, no PMIC access: the repeater keeps the loader's settings.
++bool bringUpThor(bool full) {
++    stage(1);
++    if ((!gGcc.va && !mapRegion(gGcc, kGcc, 0x1f0000))) {stage(-1); return false;}
++    const volatile uint32_t *g = gGcc.va;
++    uint32_t cbcr[8];
++    for (unsigned i = 0; i < 8; ++i) cbcr[i] = g[s9u_usb_cbcr[i] / 4];
++    native_usb_stats[5] = g[S9U_USB_GDSC_USB30 / 4]; native_usb_stats[6] = g[S9U_USB_GDSC_PHY / 4];
++    native_usb_stats[8] = s9u_usb_cbcr_mask(cbcr) | (g[S9U_USB_BCR / 4] & 1u) << 8 | (g[0x12000 / 4] & 1u) << 9;
++    if (!s9uSmmuLook()) {stage(-5); return false;}
++    if (!full) {stage(0); return true;}
++    if (!mapRegion(gTcsrMap, kTcsr, 0x1000) || !mapRegion(gPhy, kPhy, 0x1000) || !mapRegion(gScratch, kQscratch & ~0xfffull, 0x1000)) {stage(-1); return false;}
++    gScratch.va += (kQscratch & 0xfff) / 4;
++    stage(2);
++    if (!powerRails()) {stage(-2); return false;}
++    stage(3);
++    if (!gdsc(0x50018, 6) || !gdsc(0x39004, 5)) {stage(-3); return false;}
++    stage(4);
++    if (!clocksAndResets()) {stage(-4); return false;}
++    stage(5);
++    if (!s9uSmmuIdentity()) {stage(-5); return false;}
++    stage(7);
++    phyInit();
++    IOSleep(2);
++    gSuperSpeed = false; gUsbSsDisabled = true; gUsbHostOnly = true;
++    selectUtmiClock();
+     stage(8);
+     Region window = {};
+     if (!mapRegion(window, kAppleWindow, 0x1000)) {stage(-8); return false;}
+     const uint32_t id = window.va[0x120 / 4];
+     native_usb_stats[1] = id;
+     window.map->release();
+-    if ((id & 0xffff0000u) != 0x55330000u && (id & 0xffff0000u) != 0x33310000u && (id & 0xffff0000u) != 0x33320000u) {stage(-9); return false;}
++    if (!s9u_usb_id_ok(id)) {stage(-9); return false;}
+     stage(9);
+     return true;
+ }
+@@ -651,9 +1602,23 @@ enum Role {kRoleNone, kRoleDevice, kRoleHost};
+ IOLock *gRoleLock;
+ int gRoleWanted, gRoleApplied, gCoreRole = kRoleDevice;
+ bool gForceHost;
+-Region gGlobals, gXhciRegs;
+ QcomDwc3Nub *gDeviceNub, *gHostNub;
+ QcomDwc3Xhci *gHost;
++static void observeDeviceIrq(QcomDwc3Nub *nub) {
++    if (!nub || nub != gDeviceNub || !gGlobals.va) return;
++    if (!__atomic_load_n(&gUsbHostTracker.device_role, __ATOMIC_ACQUIRE) ||
++        !__atomic_load_n(&gUsbHostTracker.powered_on, __ATOMIC_ACQUIRE)) return;
++    const uint32_t gen = __atomic_load_n(&gUsbHostTracker.session_gen, __ATOMIC_ACQUIRE);
++    if (gen == 0u || __atomic_load_n(&gUsbHostTracker.latched_gen, __ATOMIC_ACQUIRE) == gen) return;
++    if (__atomic_load_n(&gCoreTransitioning, __ATOMIC_ACQUIRE) ||
++        __atomic_load_n(&gHostRoleActive, __ATOMIC_ACQUIRE) ||
++        __atomic_load_n(&gCoreRole, __ATOMIC_ACQUIRE) != kRoleDevice) return;
++    const uint32_t dcfg = gGlobals.va[0x700 / 4];
++    const uint32_t dctl = gGlobals.va[0x704 / 4];
++    const uint32_t dsts = gGlobals.va[0x70c / 4];
++    const uint32_t dalepena = gGlobals.va[0x720 / 4];
++    (void)qcom_dwc3_host_tracker_observe_regs(&gUsbHostTracker, dcfg, dctl, dsts, dalepena);
++}
+ void wantRole(int role) {
+     if (!gRoleLock) return;
+     IOLockLock(gRoleLock);
+@@ -664,8 +1629,13 @@ void wantRole(int role) {
+ // What is known now, by ucsi_partner_change: the port manager when it answered, which tells a USB host from a charger and a peripheral; the
+ // charger firmware's online value until then, or if UCSI does not come up.
+ void cableChanged() {
++    if (gUsbHostOnly) {
++        wantRole(kRoleHost);
++        return;
++    }
++    if (s9uBoard()) {wantRole(kRoleDevice); return;}   // usb2: no UCSI on S9U, the role is pinned to device
+     int role = gVbusOn > 0 ? kRoleDevice : kRoleNone;
+-    if (gUcsi.status_valid) {
++    if (gUcsi.status_valid && gUcsi.state != kUcsiFailed) {
+         role = kRoleNone;
+         if (gUcsi.connected && gUcsi.usb) {
+             if (gUcsi.partner == kUcsiPartnerDfp) role = kRoleDevice;
+@@ -687,7 +1657,8 @@ void forceHostThread(void *seconds, wait_result_t) {
+     }
+ }
+ void leaveRole(int role) {
+-    if (role == kRoleDevice) {
++    if (role == kRoleDevice && gController) {
++        qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, false);
+         IOService::getResourceService()->removeProperty("AppleUSBCableType");
+         // The family stops the bus through XDCI_POWER_OFF; with no description from configd yet the bus was never on and it does not come.
+         const uint32_t before = native_usb_stats[13];
+@@ -695,45 +1666,268 @@ void leaveRole(int role) {
+         for (unsigned i = 0; i < 200 && native_usb_stats[13] == before; ++i) IOSleep(10);
+     } else if (role == kRoleHost && gHostNub) {
+         // A removed PCI controller's path: the family stops its devices and the controller.
++        __atomic_store_n(&gHostRoleActive, false, __ATOMIC_RELEASE);
+         gHostNub->terminate(kIOServiceSynchronous);
++        gHostNub->PMstop();
+         gHostNub->release();
+         gHostNub = nullptr; gHost = nullptr;
++        gHostPortsSeen = 0; gHostHubsSeen = 0; gHostDevsSeen = 0;
+         QcomDwc3Nub::route(nullptr);
+     }
+ }
+-// __dwc3_set_mode: a core soft reset between the roles, then the port capability.
++void waitXhciCnrClear() {
++    if (!gXhciRegs.va) return;
++    const uint32_t capLen = gXhciRegs.va[0] & 0xffu;
++    if (capLen < 0x20u || capLen > 0x100u || (capLen & 3u)) return;
++    const volatile uint32_t *op = gXhciRegs.va + capLen / 4;
++    uint32_t sts = 0xffffffffu;
++    uint32_t elapsed = 0u;
++    for (unsigned t = 0; t < 200u; ++t) {
++        sts = op[1];
++        if ((sts & (1u << 11)) == 0u) break;
++        IOSleep(5);
++        elapsed += 5u;
++    }
++    gCnrSts = sts;
++    gCnrMs = elapsed;
++}
++void applyDwc3HostQuirks(bool host) {
++    if (!gGlobals.va) return;
++    const uint32_t q = hostQuirksMask();
++    gHostQuirksApplied = host ? q : 0u;
++    gXhciLoHi = host && ((q & (1u << 7)) != 0u);
++    gXhciMixed64 = host && ((q & (1u << 16)) != 0u);
++    // With the hardware's power tree a suspend is the family's own decision. Without it, ports were suspended while in use.
++    gPortU3Guard = !host || ((q & (1u << 17)) == 0u && !platformPowerTree());
++    const bool dp4Lane = __atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) &&
++                         __atomic_load_n(&gDpFourLane, __ATOMIC_ACQUIRE);
++    if (host) {
++        if (q & (1u << 1)) gGlobals.va[0x110 / 4] |= 1u;  // GCTL.DSBLCLKGTNG
++        const uint32_t ver = gGlobals.va[0x1a0 / 4];
++        if (q & (1u << 2)) {
++            uint32_t g1 = gGlobals.va[0x11c / 4];
++            g1 |= (1u << 8) | (1u << 16) | (1u << 17);  // L1_SUSPEND_THRLD, PARKMODE_DISABLE_HS/SS
++            if ((gGlobals.va[0x120 / 4] >> 16) == 0x3331u && ver >= 0x3137302au && ver != 0xffffffffu) {
++                g1 = (g1 & ~(7u << 21)) | (1u << 21);   // EL_23 inter-packet gap
++            }
++            gGlobals.va[0x11c / 4] = g1;
++        }
++        if (q & (1u << 3)) gGlobals.va[0x12c / 4] |= (1u << 17);  // GUCTL.SPRSCTRLTRANSEN
++        if (q & (1u << 4)) gGlobals.va[0x60c / 4] |= (1u << 16);  // GUCTL3.USB20_RETRY_DISABLE (explicit only on 1.90*)
++        if ((q & (1u << 5)) && gSuperSpeed && !dp4Lane) gGlobals.va[0x2c0 / 4] |= (1u << 17);  // GUSB3PIPECTL.SUSPENDENABLE
++        if (q & (1u << 6)) gGlobals.va[0x630 / 4] = (gGlobals.va[0x630 / 4] & ~0x3fu) | 0x20u | (1u << 7);  // GFLADJ_30MHZ=0x20 + SDBND_SEL
++        if ((q & (1u << 8)) && gSuperSpeed && !dp4Lane) gGlobals.va[0x2c0 / 4] |= (1u << 28) | (1u << 9);  // GUSB3PIPECTL.DISRXDETINP3 | LFPSFILT
++        if (q & (1u << 10)) {
++            gGlobals.va[0x110 / 4] |= (1u << 16);  // GCTL.U2RSTECN
++            gGlobals.va[0x11c / 4] |= (1u << 28) | (1u << 10);  // GUCTL1.TX_IPGAP_LINECHECK_DIS | RESUME_OPMODE_HS_HOST
++        }
++        if (q & (1u << 11)) gGlobals.va[0x100 / 4] &= 0x0000ffffu;  // GSBUSCFG0: clear REQINFO overrides
++        if (q & (1u << 12)) {
++            gGlobals.va[0x200 / 4] |= (1u << 31);  // GUSB2PHYCFG.PHYSOFTRST
++            if (gSuperSpeed && !dp4Lane) gGlobals.va[0x2c0 / 4] |= (1u << 31);  // GUSB3PIPECTL.PHYSOFTRST
++            barrier();
++            IOSleep(10);
++            gGlobals.va[0x200 / 4] &= ~(1u << 31);
++            if (gSuperSpeed && !dp4Lane) gGlobals.va[0x2c0 / 4] &= ~(1u << 31);
++        }
++        // DWC3_LLUCTL (0xd024) bit 10, FORCE_GEN1: the board is specified for 5 Gbps, and an SSD that trained at 10 Gbps failed its SETUPs.
++        if (!(q & (1u << 13))) gGlobals.va[0x1024 / 4] |= (1u << 10);
++        else gGlobals.va[0x1024 / 4] &= ~(1u << 10);
++    } else {
++        gGlobals.va[0x1024 / 4] &= ~(1u << 10);
++    }
++    barrier();
++}
++// __dwc3_set_mode, with the PHYs reset in the order the board's UEFI host driver uses.
+ void setCoreRole(int role) {
+     if (gCoreRole == role) return;
++    if (role != kRoleDevice) qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, false);
++    __atomic_store_n(&gCoreTransitioning, 1u, __ATOMIC_RELEASE);
+     volatile uint32_t *gctl = gGlobals.va + 0x110 / 4;
++    const uint32_t q = hostQuirksMask();
++    const uint32_t id = gGlobals.va[0x120 / 4];
++    const uint32_t ver = gGlobals.va[0x1a0 / 4];
++    const bool skipSoftReset = (q & 1u) && ((id & 0xffff0000u) == 0x33310000u) && ver >= 0x3139302au && ver != 0xffffffffu;
++    const bool toHost = (role == kRoleHost);
++    const bool dp4Lane = __atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) &&
++                         __atomic_load_n(&gDpFourLane, __ATOMIC_ACQUIRE);
+     QcomDwc3Nub::route(nullptr);
+-    *gctl = *gctl | 1u << 11;
+-    barrier();
+-    IOSleep(100);
+-    *gctl = *gctl & ~(1u << 11);
+-    barrier();
+-    *gctl = (*gctl & ~(3u << 12)) | (role == kRoleHost ? 1u : 2u) << 12;
+-    barrier();
+-    // snps,dis_u2_susphy_quirk, snps,dis_enblslpm_quirk, as in the device reset.
++    if (toHost) {
++        vbusOverride(false);
++        if ((q & (1u << 14)) && !dp4Lane) {
++            // Optional hard reset of USB30_PRIM_BCR + full clocks/PHYs before entering Host.
++            clocksAndResets();
++            reinitEusb2ForRole(true);
++            gSuperSpeed = !gUsbSsDisabled && superSpeedInit();
++        } else {
++            reinitEusb2ForRole(true);
++        }
++        if (gSuperSpeed && !dp4Lane) {
++            selectPipeClock();
++        } else {
++            selectUtmiClock();
++        }
++    } else {
++        reinitEusb2ForRole(false);
++    }
++    if (!skipSoftReset) {
++        *gctl = *gctl | (1u << 11);
++        gGlobals.va[0x200 / 4] = gGlobals.va[0x200 / 4] | (1u << 31);
++        if (gSuperSpeed && !dp4Lane) gGlobals.va[0x2c0 / 4] = gGlobals.va[0x2c0 / 4] | (1u << 31);
++        barrier();
++        IOSleep(50);
++        gGlobals.va[0x200 / 4] = gGlobals.va[0x200 / 4] & ~(1u << 31);
++        if (gSuperSpeed && !dp4Lane) gGlobals.va[0x2c0 / 4] = gGlobals.va[0x2c0 / 4] & ~(1u << 31);
++        barrier();
++        IOSleep(50);
++        *gctl = *gctl & ~(1u << 11);
++        barrier();
++    }
++    // snps,dis_u2_susphy_quirk, snps,dis_enblslpm_quirk, clear SUSPENDENABLE & UX_EXIT_PX before mode switch.
+     gGlobals.va[0x200 / 4] = gGlobals.va[0x200 / 4] & ~(1u << 6 | 1u << 8);
+-    gGlobals.va[0x2c0 / 4] = gGlobals.va[0x2c0 / 4] & ~(1u << 17);
++    gGlobals.va[0x2c0 / 4] = gGlobals.va[0x2c0 / 4] & ~(1u << 17 | 1u << 27);
++    applyDwc3HostQuirks(toHost);
++    *gctl = (*gctl & ~(3u << 12)) | (toHost ? 1u : 2u) << 12;
+     barrier();
+-    gCoreRole = role;
+-    gDeviceStackAllowed = role == kRoleDevice;
+-    repeater(false, role == kRoleHost);
++    if (toHost) {
++        IOSleep(20);
++        waitXhciCnrClear();
++    }
++    __atomic_store_n(&gCoreRole, role, __ATOMIC_RELEASE);
++    gDeviceStackAllowed = (role == kRoleDevice);
++    if (role == kRoleDevice) qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, true);
++    __atomic_store_n(&gHostRoleActive, toHost, __ATOMIC_RELEASE);
++    __atomic_store_n(&gCoreTransitioning, 0u, __ATOMIC_RELEASE);
+ }
+ // qmp_combo_typec_switch_set and ps5169: the lanes follow the plug. The GPIO means something once a cable is in.
+-void followOrientation() {
++void followOrientation(bool hostMode) {
++    if (s9uBoard() || gThorHost) return;   // usb2: USB 2 only on S9U and Thor
+     Region tlmm = {};
+     if (!mapRegion(tlmm, 0xf100000, 0x10000)) return;
+     const uint32_t reverse = tlmm.va[(11 * 0x1000 + 4) / 4] & 1u;
+     tlmm.map->release();
+-    if (__atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE)) return;
++    if (gUsbSsDisabled || __atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE)) return;
+     if (gSuperSpeed && reverse != native_usb_stats[34]) {
+-        gSuperSpeed = superSpeedInit();
++        gSuperSpeed = superSpeedInit(hostMode);
+         if (!gSuperSpeed) selectUtmiClock();
++    } else if (gSuperSpeed && gRetimerReady) {
++        if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
++        if (!__atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) && (!gRetimerPowered || gRetimerMode == 0u)) {
++            (void)retimerInit(reverse != 0u, hostMode);
++        }
++        if (gPhyMuxLock) IOLockUnlock(gPhyMuxLock);
++    }
++}
++// Power for the host tree. Without it the root ports fell back to kPowerStateSuspended during enumeration, the link went to U3 and the first
++// GET_DESCRIPTOR failed. Why nothing below keeps them on is not known yet; this holds the ports on while the host role lasts. The approach
++// comes from PadUsbDwc3.cpp in breezeczz/UniXNU-caihong (SM8650, macOS 27.3).
++static constexpr const char *kShengPmForcedKey = "sheng-usb-pm-forced";
++
++static void attachNubPower(QcomDwc3Nub *nub) {
++    static IOPMPowerState kStates[2] = {
++        {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++        {1, kIOPMDeviceUsable, kIOPMPowerOn, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    };
++    IOService *platform = IOService::getPlatform();
++    if (!nub || !platform) return;
++    nub->PMinit();
++    platform->joinPMtree(nub);
++    if (nub->registerPowerDriver(nub, kStates, 2) == kIOReturnSuccess) {
++        nub->makeUsable();
++        nub->changePowerStateTo(1);
++        nub->changePowerStateToPriv(1);
++    }
++}
++
++static void walkHostTreePower(IOService *parent, unsigned depth,
++                              uint32_t &ports, uint32_t &hubs, uint32_t &devs, uint32_t &clsPm) {
++    if (!parent || depth > 16u) return;
++    OSIterator *it = parent->getChildIterator(gIOServicePlane);
++    if (!it) return;
++    while (OSObject *obj = it->getNextObject()) {
++        IOService *svc = OSDynamicCast(IOService, obj);
++        if (!svc || svc->isInactive() || svc->metaCast("IOUserClient")) continue;
++        const bool hasPm = (svc->getProperty("IOPowerManagement") != nullptr);
++        if (svc->metaCast("AppleUSBHostPort")) {
++            ++ports;
++            if (hasPm) {
++                const bool first = !svc->getProperty(kShengPmForcedKey);
++                if (first || svc->getPowerState() < 3) {
++                    svc->makeUsable();
++                    (void)svc->changePowerStateTo(3);
++                    (void)svc->changePowerStateToPriv(3);
++                    if (first) {
++                        if (svc->getPowerState() < 3) {
++                            (void)svc->powerStateWillChangeTo(kIOPMPowerOn, 3, svc);
++                            (void)svc->setPowerState(3, svc);
++                            (void)svc->powerStateDidChangeTo(kIOPMPowerOn, 3, svc);
++                        }
++                        svc->setProperty(kShengPmForcedKey, kOSBooleanTrue);
++                        ++gHostPortPmForced;
++                    } else {
++                        ++gHostPortPmReassert;
++                    }
++                }
++            }
++        } else if (svc->metaCast("IOUSBHostDevice")) {
++            ++devs;
++            if (hasPm && svc->getPowerState() < 2) {
++                svc->makeUsable();
++                (void)svc->changePowerStateTo(2);
++                (void)svc->changePowerStateToPriv(2);
++                if (!svc->getProperty(kShengPmForcedKey)) {
++                    (void)svc->powerStateDidChangeTo(kIOPMPowerOn, 3, parent);
++                    (void)svc->setPowerState(2, svc);
++                    svc->setProperty(kShengPmForcedKey, kOSBooleanTrue);
++                }
++            }
++        } else if (svc->metaCast("AppleUSBHub") || svc->metaCast("AppleUSBHostHub")) {
++            ++hubs;
++            if (hasPm) {
++                unsigned long targetPs = svc->maxCapabilityForDomainState(kIOPMPowerOn);
++                if (targetPs > 0 && svc->getPowerState() < targetPs) {
++                    svc->makeUsable();
++                    (void)svc->changePowerStateTo(targetPs);
++                    (void)svc->changePowerStateToPriv(targetPs);
++                    if (!svc->getProperty(kShengPmForcedKey)) {
++                        (void)svc->powerStateWillChangeTo(kIOPMPowerOn, targetPs, svc);
++                        (void)svc->setPowerState(targetPs, svc);
++                        (void)svc->powerStateDidChangeTo(kIOPMPowerOn, targetPs, svc);
++                        svc->setProperty(kShengPmForcedKey, kOSBooleanTrue);
++                    }
++                }
++            }
++        } else if (hasPm && !svc->getProperty(kShengPmForcedKey)) {
++            unsigned long targetPs = svc->maxCapabilityForDomainState(kIOPMPowerOn);
++            if (targetPs > 0 && svc->getPowerState() < targetPs) {
++                svc->makeUsable();
++                (void)svc->changePowerStateTo(targetPs);
++                (void)svc->changePowerStateToPriv(targetPs);
++                (void)svc->powerStateWillChangeTo(kIOPMPowerOn, targetPs, svc);
++                (void)svc->setPowerState(targetPs, svc);
++                (void)svc->powerStateDidChangeTo(kIOPMPowerOn, targetPs, svc);
++                ++clsPm;
++            }
++            svc->setProperty(kShengPmForcedKey, kOSBooleanTrue);
++        }
++        walkHostTreePower(svc, depth + 1u, ports, hubs, devs, clsPm);
+     }
++    it->release();
++}
++
++static void ensureHostTreePower(QcomDwc3Xhci *host) {
++    if (!host || platformPowerTree()) return;
++    uint32_t ports = 0, hubs = 0, devs = 0, clsPm = 0;
++    walkHostTreePower(host, 0, ports, hubs, devs, clsPm);
++    gHostPortsSeen = ports;
++    gHostHubsSeen = hubs;
++    gHostDevsSeen = devs;
++    if (clsPm) gHostClassPmForced += clsPm;
+ }
++
+ void enterHost() {
++    applyDwc3HostQuirks(true);
++    __atomic_store_n(&gHostRoleActive, true, __ATOMIC_RELEASE);
+     QcomDwc3Nub *nub = OSTypeAlloc(QcomDwc3Nub);
+     // DWC3_XHCI_REGS_END: the host registers below the global ones.
+     IODeviceMemory *range = IODeviceMemory::withRange(kCore, 0x8000);
+@@ -744,14 +1938,30 @@ void enterHost() {
+         nub->setDeviceMemory(ranges);
+         nub->setName("usb-host0");
+         nub->setProperty("bus-number", zero);
++        nub->setProperty("kUSBWakeExtraCurrentLimit", 1000ULL, 32);
+         if (nub->attach(IOService::getPlatform())) {
++            attachNubPower(nub);
+             nub->registerService();
+             QcomDwc3Nub::route(nub);
+             QcomDwc3Xhci *host = OSTypeAlloc(QcomDwc3Xhci);
+             if (host && host->init() && host->attach(nub)) {
+                 done = host->start(nub);
+                 if (!done) host->detach(nub);
+-                else gHost = host;
++                else {
++                    gHost = host;
++                    host->makeUsable();
++                    (void)host->changePowerStateTo(3);
++                    (void)host->changePowerStateToPriv(3);
++                    for (unsigned w = 0; w < 15 && host->getPowerState() < 3; ++w) IOSleep(10);
++                    if (host->getPowerState() < 3) {
++                        (void)host->powerStateWillChangeTo(kIOPMPowerOn, 3, host);
++                        (void)host->setPowerState(3, host);
++                        (void)host->powerStateDidChangeTo(kIOPMPowerOn, 3, host);
++                        ++gHostPowerForced;
++                    }
++                    IOSleep(100);
++                    ensureHostTreePower(host);
++                }
+             }
+             OSSafeReleaseNULL(host);
+         }
+@@ -759,16 +1969,28 @@ void enterHost() {
+     native_usb_stats[46] = (native_usb_stats[46] & 0xffff0000u) | (done ? 1u : 2u);
+     OSSafeReleaseNULL(ranges); OSSafeReleaseNULL(range); OSSafeReleaseNULL(zero);
+     if (done) gHostNub = nub;
+-    else if (nub) {QcomDwc3Nub::route(nullptr); nub->terminate(kIOServiceSynchronous); nub->release();}
++    else if (nub) {QcomDwc3Nub::route(nullptr); nub->terminate(kIOServiceSynchronous); nub->PMstop(); nub->release();}
+ }
+ void enterRole(int role) {
+-    if (role == kRoleNone) return;
+-    followOrientation();
++    if (role == kRoleNone) {
++        qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, false);
++        if (gRetimerReady && !__atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE)) {
++            if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
++            if (!__atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) && (gRetimerPowered || gRetimerMode != 0u)) {
++                (void)retimerApplyModeLocked(0u, false, false);
++            }
++            if (gPhyMuxLock) IOLockUnlock(gPhyMuxLock);
++        }
++        return;
++    }
++    followOrientation(role == kRoleHost);
+     setCoreRole(role);
+     if (role == kRoleHost) {
+         vbusOverride(false);
+         enterHost();
+     } else {
++        if (!gController) return;
++        qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, true);
+         QcomDwc3Nub::route(gDeviceNub);
+         // A USB host on the cable: lockdownd's launch event, then the family goes on the bus when configd's description arrives.
+         IOService::getResourceService()->setProperty("AppleUSBCableType", "USBHost");
+@@ -777,6 +1999,7 @@ void enterRole(int role) {
+ }
+ void hostStats() {
+     if (gCoreRole != kRoleHost) return;
++    if (gHost) ensureHostTreePower(gHost);
+     const uint32_t cap = gXhciRegs.va[0];
+     const volatile uint32_t *op = gXhciRegs.va + (cap & 0xffu) / 4;
+     native_usb_stats[47] = op[0]; native_usb_stats[48] = op[1];
+@@ -804,9 +2027,11 @@ void roleThread(void *, wait_result_t) {
+             if (gRoleApplied != kRoleHost) IOLockSleep(gRoleLock, &gRoleWanted, THREAD_UNINT);
+             else {
+                 uint64_t deadline;
+-                clock_interval_to_deadline(1, kSecondScale, &deadline);
++                clock_interval_to_deadline(250, kMillisecondScale, &deadline);
+                 IOLockSleepDeadline(gRoleLock, &gRoleWanted, deadline, THREAD_UNINT);
++                IOLockUnlock(gRoleLock);
+                 hostStats();
++                IOLockLock(gRoleLock);
+             }
+         }
+         const int role = gRoleWanted;
+@@ -823,11 +2048,13 @@ void roleThread(void *, wait_result_t) {
+ }
+ extern "C" void qcom_dwc3_vbus(int online) {
+     gVbusOn = online != 0;
++    if (!kReferenceBoard) {native_s9u_udev[24] = native_s9u_udev[24] + 1; return;}   // usb2: counted, the role stays device
++    qcom_dwc3_host_tracker_set_vbus(&gUsbHostTracker, gVbusOn, &gUcsi);
+     cableChanged();
+ }
+ // Board DisplayPort Alt-Mode coordination: shares PS5169 retimer and QMP COM PHY safely with USB3.
+ extern "C" int qcom_ps5169_set_mode(uint8_t mode, bool reverse, uint16_t *outId) {
+-    if (!gGcc.va || mode > 3u) return -19;
++    if (!kReferenceBoard || !gGcc.va || mode > 3u) return -19;
+     if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
+     const bool ok = retimerApplyModeLocked(mode, reverse);
+     if (outId) *outId = gRetimerId;
+@@ -835,7 +2062,8 @@ extern "C" int qcom_ps5169_set_mode(uint8_t mode, bool reverse, uint16_t *outId)
+     return ok ? 0 : -5;
+ }
+ extern "C" int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse) {
+-    if (!gGcc.va) return -19;
++    if ((!kReferenceBoard && !gThorHost) || !gGcc.va) return -19;
++    if (gThorHost && (int)native_usb_stats[0] < 9) return -6;   // Thor: bringUpThor(true) first
+     if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
+     if (dpActive && __atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) &&
+         gDpFourLane == fourLane && gDpReverse == reverse) {
+@@ -843,6 +2071,15 @@ extern "C" int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse)
+         return 0;
+     }
+     bool ok = gQmpPhy.va != nullptr || mapRegion(gQmpPhy, 0x088e8000, 0x3000);
++    if (ok && gThorHost && dpActive && !gDpModeActive) {   // L3F at its device tree minimum, then the PHY's resets as in qmpInit
++        gThorDp = true;
++        ok = powerRails();
++        if (ok) {
++            volatile uint32_t *reset = gGcc.va + 0x50000 / 4, *dpReset = gGcc.va + 0x50004 / 4, *common = gGcc.va + 0x50008 / 4;
++            *reset = *reset | 1u; *common = *common | 1u; barrier(); IODelay(150);
++            *common = *common & ~1u; *dpReset = *dpReset & ~1u; *reset = *reset & ~1u; barrier(); IODelay(150);
++        }
++    }
+     if (ok && (gGcc.va[0x39060 / 4] & (1u << 31))) {
+         ok = rcg(0x39070, 0) && branch(0x39060) && branch(0x39064);
+     }
+@@ -872,8 +2109,29 @@ extern "C" int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse)
+     return ok ? 0 : -5;
+ }
+ extern "C" void qcom_dwc3_host_load(int result) {native_usb_stats[46] = (uint32_t)result << 16;}
++extern "C" bool qcom_dwc3_usb_host_attached(void) {
++    const bool canReadRegs = gGlobals.va != nullptr &&
++                             !__atomic_load_n(&gCoreTransitioning, __ATOMIC_ACQUIRE) &&
++                             !__atomic_load_n(&gHostRoleActive, __ATOMIC_ACQUIRE) &&
++                             __atomic_load_n(&gCoreRole, __ATOMIC_ACQUIRE) == kRoleDevice &&
++                             __atomic_load_n(&gUsbHostTracker.device_role, __ATOMIC_ACQUIRE) &&
++                             __atomic_load_n(&gUsbHostTracker.powered_on, __ATOMIC_ACQUIRE);
++    uint32_t dcfg = 0, dctl = 0, dsts = 0, dalepena = 0;
++    if (canReadRegs) {
++        dcfg = gGlobals.va[0x700 / 4];
++        dctl = gGlobals.va[0x704 / 4];
++        dsts = gGlobals.va[0x70c / 4];
++        dalepena = gGlobals.va[0x720 / 4];
++    }
++    return qcom_dwc3_host_tracker_attached(&gUsbHostTracker, &gUcsi, canReadRegs,
++                                           dcfg, dctl, dsts, dalepena);
++}
+ // The USB-C owner on the PMIC channel; the board's battery service owns the channel and its work loop, and calls these there.
+-extern "C" uint32_t qcom_ucsi_start(uint8_t *out) {return ucsi_start(&gUcsi, out);}
++extern "C" uint32_t qcom_ucsi_start(uint8_t *out) {
++    if (!kReferenceBoard) return 0;   // usb2: no UCSI on S9U
++    qcom_dwc3_host_tracker_reset_ucsi(&gUsbHostTracker);
++    return ucsi_start(&gUcsi, out);
++}
+ static void ucsiStats() {
+     native_usb_stats[40] = (uint32_t)gUcsi.state | gUcsi.version << 16;
+     native_usb_stats[41] = gUcsi.status;
+@@ -881,23 +2139,31 @@ static void ucsiStats() {
+     native_usb_stats[43] = gUcsi.changes | gUcsi.errors << 16;
+ }
+ extern "C" uint32_t qcom_ucsi_receive(const uint8_t *data, uint32_t length, uint8_t *out) {
++    if (!kReferenceBoard) return 0;
+     const uint32_t n = ucsi_receive(&gUcsi, data, length, out);
++    qcom_dwc3_host_tracker_sync_ucsi(&gUsbHostTracker, &gUcsi);
+     ucsiStats();
+     if (gUcsi.state == kUcsiReady && !n) cableChanged();
+     return n;
+ }
+ extern "C" uint32_t qcom_ucsi_tick(uint8_t *out) {
++    if (!kReferenceBoard) return 0;
+     const uint32_t n = ucsi_tick(&gUcsi, out);
+     ucsiStats();
+     return n;
+ }
+ extern "C" bool qcom_ucsi_polling(void) {return gUcsi.polling != 0;}
+ extern "C" uint32_t qcom_ucsi_request_data_host(uint8_t *out) {
++    if (!kReferenceBoard) return 0;
++    ucsi_set_usb_host_attached(&gUcsi, qcom_dwc3_usb_host_attached() ? 1 : 0);
+     const uint32_t bytes = ucsi_request_data_host(&gUcsi, out);
+     ucsiStats();
+     return bytes;
+ }
+-extern "C" int qcom_ucsi_data_host(void) {return ucsi_data_host(&gUcsi);}
++extern "C" int qcom_ucsi_data_host(void) {
++    ucsi_set_usb_host_attached(&gUcsi, qcom_dwc3_usb_host_attached() ? 1 : 0);
++    return ucsi_data_host(&gUcsi);
++}
+ extern "C" bool qcom_ucsi_connection(uint32_t *generation, uint32_t *status) {
+     if (!gUcsi.status_valid || !gUcsi.ready || gUcsi.state == kUcsiFailed) return false;
+     *generation = gUcsi.connection_generation;
+@@ -905,11 +2171,257 @@ extern "C" bool qcom_ucsi_connection(uint32_t *generation, uint32_t *status) {
+     return true;
+ }
+ // The hardware, before the classes exist: a failure leaves the system running with USB off.
+-extern "C" bool qcom_dwc3_bring_up(void) {return bringUp();}
++extern "C" bool qcom_dwc3_bring_up(void) {return kReferenceBoard && bringUp();}
++// usb2: the S9U bring-up, before the classes exist (UsbProbe.cpp s9udev): false leaves USB off and says why in native_s9u_udev.
++extern "C" bool qcom_dwc3_s9u_bring_up(void) {
++    native_s9u_udev[22] = s9uUptime();
++    native_s9u_udev[0] = 1;
++    return s9uBoard() && bringUpS9u();
++}
++// usbhost: the same gate and bring-up, for the host role. The role itself follows the port (UsbProbe.cpp usbhWorker).
++extern "C" bool qcom_dwc3_s9u_host_bring_up(void) {
++    if (s9uBoard()) return false;   // s9udev owns the controller
++    gS9uBoard = 1; gS9uHost = true;
++    native_s9u_udev[22] = s9uUptime();
++    native_s9u_udev[0] = 1;
++    return bringUpS9u();
++}
++// Thor: UsbProbe.cpp thorUsbWorker, one thread. false: native_usb_stats[0] says which step.
++extern "C" bool qcom_dwc3_thor_bring_up(bool full) {
++    if (s9uBoard()) return false;
++    gThorHost = true;
++    return bringUpThor(full);
++}
++extern "C" void qcom_dwc3_s9u_host_role(bool on) {if (gS9uHost || gThorHost) wantRole(on ? kRoleHost : kRoleNone);}
++// usb2: what the controller shows while the system stack runs, every 250 ms for the given time: the host reset the bus and the
++// connection finished (link on), SET_ADDRESS (DCFG device address), SET_CONFIGURATION (an endpoint past EP0 enabled, or the family's
++// DeviceState Configured). Read only.
++static IOReturn s9uDescribe() {
++    // IOUSBDeviceController's USBDeviceCommand SetDeviceDescription (the key names are the family's own strings; NOTES 2.4): Apple
++    // 05ac:12ab as upstream lists, one configuration with the AppleUSBMux interface (the standardBringup configurator's).
++    OSDictionary *cmd = OSDictionary::withCapacity(2), *desc = OSDictionary::withCapacity(16), *conf = OSDictionary::withCapacity(4);
++    OSArray *confs = OSArray::withCapacity(1), *ifs = OSArray::withCapacity(1);
++    OSString *mux = OSString::withCString("AppleUSBMux");
++    IOReturn r = kIOReturnNoMemory;
++    if (cmd && desc && conf && confs && ifs && mux) {
++        static const struct {const char *key; uint32_t value;} nums[] = {{"deviceClass", 0}, {"deviceSubClass", 0}, {"deviceProtocol", 0},
++            {"vendorID", 0x05ac}, {"productID", 0x12ab}, {"deviceID", 0x100}, {"Attributes", 0xc0}, {"MaxPower", 0}, {"BcdUSBVersion", 0x210}, {"MPS0", 64}};
++        for (const auto &n : nums) {OSNumber *v = OSNumber::withNumber((unsigned long long)n.value, 32); if (v) {desc->setObject(n.key, v); v->release();}}
++        static const char *const strs[][2] = {{"manufacturerString", "Apple Inc."}, {"productString", "S9U"}, {"serialNumber", "S9U-B4B82"}};
++        for (const auto &x : strs) {OSString *v = OSString::withCString(x[1]); if (v) {desc->setObject(x[0], v); v->release();}}
++        ifs->setObject(mux);
++        conf->setObject("Interfaces", ifs);
++        OSNumber *a = OSNumber::withNumber((unsigned long long)0xc0, 32), *m = OSNumber::withNumber((unsigned long long)0, 32);
++        if (a) {conf->setObject("Attributes", a); a->release();}
++        if (m) {conf->setObject("MaxPower", m); m->release();}
++        confs->setObject(conf);
++        desc->setObject("ConfigurationDescriptors", confs);
++        OSString *name = OSString::withCString("SetDeviceDescription");
++        if (name) {
++            cmd->setObject("USBDeviceCommand", name);
++            cmd->setObject("USBDeviceCommandParameter", desc);
++            name->release();
++            r = gController->setProperties(cmd);
++        }
++    }
++    OSSafeReleaseNULL(mux); OSSafeReleaseNULL(ifs); OSSafeReleaseNULL(confs); OSSafeReleaseNULL(conf); OSSafeReleaseNULL(desc); OSSafeReleaseNULL(cmd);
++    return r;
++}
++// usb4 (B4b84, mac-gpu/usb4/NOTES.md): what the S9U configuration brought up under the controller, read once a second by the watch
++// (registry only, no hardware): the ConfigurationType the controller reports, its IOUSBDeviceInterface functions and which are active
++// (IsActive: the host selected the configuration), the NCM data driver, its link status and its BSD interface.
++// native_s9u_uncm: [0] configuration word (S9uUsbNcm.h s9u_cfg_word), [1] AppleUSBDeviceNCM load 1 << 28 | OSReturn low 28 bits (0 not
++// asked), [2] ConfigurationType code, [3] functions seen (OR), [4] functions active (OR), [5] BSD interface word, [6] IOLinkStatus,
++// [7] IOLinkActiveCount, [8] [9] [10] first uptime of the interface, of an active function, of link active, [11] samples, [12] data
++// driver found, [13] functions active now. Defined at file scope (BootLog.c weak-imports it).
++static uint32_t s9uNum(IORegistryEntry *e, const char *key, int *found) {
++    OSObject *o = e->copyProperty(key);
++    OSNumber *n = OSDynamicCast(OSNumber, o);
++    const uint32_t v = n ? n->unsigned32BitValue() : 0;
++    if (found) *found = n != nullptr;
++    OSSafeReleaseNULL(o);
++    return v;
++}
++static void s9uNcmSample(uint32_t up) {
++    volatile uint32_t *n = native_s9u_uncm;
++    n[11] = n[11] + 1;
++    OSObject *t = gController->copyProperty("ConfigurationType");
++    OSString *ts = OSDynamicCast(OSString, t);
++    n[2] = s9u_cfg_type_code(ts ? ts->getCStringNoCopy() : nullptr);
++    OSSafeReleaseNULL(t);
++    uint32_t fn = 0, act = 0, ifw = 0, ls = 0, lac = 0, drv = 0;
++    OSIterator *it = gController->getChildIterator(gIOServicePlane);
++    while (OSObject *o = it ? it->getNextObject() : nullptr) {
++        IORegistryEntry *e = OSDynamicCast(IORegistryEntry, o);
++        OSObject *fo = e ? e->copyProperty("USBDeviceFunction") : nullptr;
++        OSString *f = OSDynamicCast(OSString, fo);
++        const uint32_t bit = f ? s9u_ncm_func_bit(f->getCStringNoCopy()) : 0;
++        OSSafeReleaseNULL(fo);
++        if (!bit) continue;
++        fn |= bit;
++        OSObject *ao = e->copyProperty("IsActive");
++        OSBoolean *a = OSDynamicCast(OSBoolean, ao);
++        if (a && a->isTrue()) act |= bit;
++        OSSafeReleaseNULL(ao);
++        if (bit != 4) continue;
++        OSIterator *di = e->getChildIterator(gIOServicePlane);
++        while (OSObject *d = di ? di->getNextObject() : nullptr) {
++            IORegistryEntry *de = OSDynamicCast(IORegistryEntry, d);
++            if (!de || !s9u_ncm_is_data_class(de->getMetaClass()->getClassName())) continue;
++            drv = 1;
++            ls = s9uNum(de, "IOLinkStatus", nullptr);
++            OSIterator *ii = de->getChildIterator(gIOServicePlane);
++            while (OSObject *x = ii ? ii->getNextObject() : nullptr) {
++                IORegistryEntry *xe = OSDynamicCast(IORegistryEntry, x);
++                int hasUnit = 0;
++                const uint32_t unit = xe ? s9uNum(xe, "IOInterfaceUnit", &hasUnit) : 0;
++                OSObject *po = hasUnit ? xe->copyProperty("IOInterfaceNamePrefix") : nullptr;
++                OSString *pre = OSDynamicCast(OSString, po);
++                if (pre) {ifw = s9u_ncm_if_word(unit, pre->getCStringNoCopy()); lac = s9uNum(xe, "IOLinkActiveCount", nullptr);}
++                OSSafeReleaseNULL(po);
++            }
++            OSSafeReleaseNULL(ii);
++        }
++        OSSafeReleaseNULL(di);
++    }
++    OSSafeReleaseNULL(it);
++    n[3] = n[3] | fn; n[4] = n[4] | act; n[13] = act; n[6] = ls; n[7] = lac; n[12] = drv;
++    if (ifw) n[5] = ifw;
++    if (ifw && !n[8]) n[8] = up;
++    if (act && !n[9]) n[9] = up;
++    if (s9u_ncm_link_up(ls) && !n[10]) n[10] = up;
++}
++// usb5 (B4b85, mac-gpu/usb5/NOTES.md section 3): three segments in one boot, S9uUsbSeg.h. A: standardBringup as published (B4b83).
++// B (watch second 160): ncmBringup (B4b84). C (second 400): standardBringup again. A switch is what the family does for a second
++// description: bus off (power state 0, the cable-removed path), USBDeviceCommand SetDeviceDescription with the segment's Interfaces and
++// AllowMultipleCreates (createUSBDevice refuses a second description without it, kIOReturnNotPermitted: B4b83 fb=2e21; with it the family
++// destroys the old functions, publishes the new ones and goes on the bus once every function registered: usb5/kc/createUSBDevice.dis,
++// cableconnect.v.dis), then bus on (power state 4) once each function of the segment has a FinalizedTimestamp (at most 20 s).
++// The description starts from the controller's own DeviceDescription (the family's 05ac:1905 one), else the one below.
++static IOReturn s9uSegDescribe(unsigned seg, int *copied) {
++    OSObject *have = gController->copyProperty("DeviceDescription");
++    OSDictionary *old = OSDynamicCast(OSDictionary, have);
++    OSDictionary *desc = old ? OSDictionary::withDictionary(old) : OSDictionary::withCapacity(16);
++    *copied = old != nullptr;
++    OSSafeReleaseNULL(have);
++    OSDictionary *cmd = OSDictionary::withCapacity(2), *conf = OSDictionary::withCapacity(4);
++    OSArray *confs = OSArray::withCapacity(1), *ifs = OSArray::withCapacity(2);
++    IOReturn r = kIOReturnNoMemory;
++    if (desc && cmd && conf && confs && ifs) {
++        if (!*copied) {
++            static const struct {const char *key; uint32_t value;} nums[] = {{"deviceClass", 0}, {"deviceSubClass", 0}, {"deviceProtocol", 0},
++                {"vendorID", 0x05ac}, {"productID", 0x1905}, {"deviceID", 0x100}, {"Attributes", 0xc0}, {"MaxPower", 0}, {"BcdUSBVersion", 0x210}, {"MPS0", 64}};
++            for (const auto &n : nums) {OSNumber *v = OSNumber::withNumber((unsigned long long)n.value, 32); if (v) {desc->setObject(n.key, v); v->release();}}
++            static const char *const strs[][2] = {{"manufacturerString", "Apple Inc."}, {"productString", "S9U"}, {"serialNumber", "S9U-B4B85"}};
++            for (const auto &x : strs) {OSString *v = OSString::withCString(x[1]); if (v) {desc->setObject(x[0], v); v->release();}}
++        }
++        for (unsigned i = 0; const char *name = s9u_seg_iface(seg, i); ++i) {OSString *v = OSString::withCString(name); if (v) {ifs->setObject(v); v->release();}}
++        conf->setObject("Interfaces", ifs);
++        OSNumber *a = OSNumber::withNumber((unsigned long long)0xc0, 32), *m = OSNumber::withNumber((unsigned long long)0, 32);
++        if (a) {conf->setObject("Attributes", a); a->release();}
++        if (m) {conf->setObject("MaxPower", m); m->release();}
++        confs->setObject(conf);
++        desc->setObject("ConfigurationDescriptors", confs);
++        desc->setObject("AllowMultipleCreates", kOSBooleanTrue);
++        OSString *name = OSString::withCString("SetDeviceDescription");
++        if (name) {
++            cmd->setObject("USBDeviceCommand", name);
++            cmd->setObject("USBDeviceCommandParameter", desc);
++            name->release();
++            r = gController->setProperties(cmd);
++        }
++    }
++    OSSafeReleaseNULL(ifs); OSSafeReleaseNULL(confs); OSSafeReleaseNULL(conf); OSSafeReleaseNULL(cmd); OSSafeReleaseNULL(desc);
++    return r;
++}
++// Every function of the segment published, live (not terminating) and finalized by its driver.
++static int s9uSegReady(unsigned seg) {
++    uint32_t want = 0, got = 0;
++    for (unsigned i = 0; s9u_seg_iface(seg, i); ++i) want |= 1u << i;
++    OSIterator *it = gController->getChildIterator(gIOServicePlane);
++    while (OSObject *o = it ? it->getNextObject() : nullptr) {
++        IOService *e = OSDynamicCast(IOService, o);
++        if (!e || e->isInactive()) continue;
++        OSObject *fo = e->copyProperty("USBDeviceFunction");
++        OSString *f = OSDynamicCast(OSString, fo);
++        OSObject *ts = f ? e->copyProperty("FinalizedTimestamp") : nullptr;
++        if (ts) for (unsigned i = 0; s9u_seg_iface(seg, i); ++i) if (f->isEqualTo(s9u_seg_iface(seg, i))) got |= 1u << i;
++        OSSafeReleaseNULL(ts); OSSafeReleaseNULL(fo);
++    }
++    OSSafeReleaseNULL(it);
++    return want && got == want;
++}
++static void s9uSegSwitch(unsigned seg) {
++    const uint32_t off0 = native_usb_stats[13];
++    const IOReturn off = gController->cable(false);
++    for (unsigned i = 0; i < 200 && native_usb_stats[13] == off0; ++i) IOSleep(10);
++    const int offSeen = native_usb_stats[13] != off0;
++    int copied = 0;
++    const IOReturn r = s9uSegDescribe(seg, &copied);
++    unsigned wait = 0;
++    int ready = 0;
++    while (!(ready = s9uSegReady(seg)) && wait < S9U_SEG_WAIT_TICKS) {IOSleep(250); ++wait;}
++    const IOReturn on = gController->cable(true);
++    s9u_seg_begin(native_s9u_useg + S9U_SEG_HEAD + S9U_SEG_WORDS * seg, s9uUptime(), native_usb_stats[11],
++                  s9u_seg_res(1, (uint32_t)r, offSeen, ready, on != kIOReturnSuccess || off != kIOReturnSuccess, copied), wait);
++}
++// One watch sample: switch when the segment's second is reached, then note what the core and the family show in the current segment.
++static void s9uSegTick(unsigned tick, uint32_t up, uint32_t ev, uint32_t dctl, uint32_t dsts) {
++    volatile uint32_t *g = native_s9u_useg;
++    const unsigned seg = s9u_seg_at(tick / 4);
++    if (!g[0]) {s9u_seg_begin(g + S9U_SEG_HEAD, up, native_usb_stats[11], 0, 0); g[2] = s9u_seg_mode(); g[0] = 1;}
++    while (g[0] <= seg && g[0] < S9U_SEG_N) {const unsigned next = g[0]; s9uSegSwitch(next); g[0] = next + 1;}
++    g[1] = g[1] + 1;
++    s9u_seg_note(g + S9U_SEG_HEAD + S9U_SEG_WORDS * (g[0] - 1), up, ev, native_usb_stats[11], dctl, dsts, native_s9u_uncm[13],
++                 s9u_seg_pw(native_usb_stats[12], native_usb_stats[13]));
++}
++extern "C" void qcom_dwc3_s9u_watch(unsigned seconds) {
++    if (!s9uBoard()) return;
++    volatile uint32_t *s = native_s9u_udev;
++    Region window = {};
++    if (!mapRegion(window, kAppleWindow, 0x1000)) return;
++    s[0] = 6;
++    uint32_t prev = 0;
++    for (unsigned tick = 0; tick < seconds * 4; ++tick) {
++        const uint32_t dsts = window.va[0x70c / 4], dcfg = window.va[0x700 / 4], ep = window.va[0x720 / 4];
++        unsigned state = 0;
++        int onbus = 0;
++        if (!(tick % 4) && gController) {
++            OSObject *o = gController->copyProperty("CurrentState");
++            OSDictionary *d = OSDynamicCast(OSDictionary, o);
++            if (d) {
++                OSString *ds = OSDynamicCast(OSString, d->getObject("DeviceState"));
++                OSBoolean *ob = OSDynamicCast(OSBoolean, d->getObject("OnBus"));
++                state = s9u_dev_state_code(ds ? ds->getCStringNoCopy() : nullptr);
++                onbus = ob && ob->isTrue();
++            }
++            OSSafeReleaseNULL(o);
++            s9uNcmSample(s9uUptime());   // usb4
++        }
++        const uint32_t ev = s9u_uev_bits(dsts, dcfg, ep, state, onbus), up = s9uUptime();
++        if ((ev & 1u) && !(prev & 1u)) s[17] = s[17] + 1;
++        if ((ev & 1u) && !s[14]) s[14] = up;
++        if ((ev & 2u) && !s[15]) s[15] = up;
++        if (s9u_uev_configured(ev) && !s[16]) s[16] = up;
++        s[13] = s[13] | ev;
++        s[18] = dsts; s[19] = dcfg; s[20] = ep;
++        if (state > s[21] && state != 7) s[21] = state;
++        s[23] = up; s[25] = native_usb_stats[11];
++        prev = ev;
++        s9uSegTick(tick, up, ev, window.va[0x704 / 4], dsts);   // usb5: DCTL read only
++        // No OnBus 60 s in: what configd would send on an iPad (configd waits for lockdownd, which macOS lacks), once.
++        // usb4: only under standardBringup (s9uDescribe describes its AppleUSBMux configuration; it would drop the NCM functions).
++        if (tick == 240 && !(s[13] & 16u) && !s[26] && gController && s9u_cfg_index(native_s9u_uncm[0]) == 0)
++            s[26] = 1u | ((uint32_t)s9uDescribe() & 0x0fffffffu) << 4;
++        IOSleep(250);
++    }
++    window.map->release();
++}
+ // After the module's metaclasses are registered: publish the provider and start the controller.
+ // For bring-up (usb=2): what the core and the SMMU see while the system stack runs, sampled about every 5 ms for the link state.
+ // cycle (usb=3) also takes the controller off the bus and back once, the path a cable removal runs, for an unattended host check.
+ extern "C" void qcom_dwc3_diag(bool cycle) {
++    if (!kReferenceBoard) return;
+     Region window = {};
+     if (!mapRegion(window, kAppleWindow, 0x1000) || !gSmmu.va) return;
+     const uint32_t pages = gSmmuPages, bank = gSmmuBank;
+@@ -930,7 +2442,28 @@ extern "C" void qcom_dwc3_diag(bool cycle) {
+     }
+ }
+ extern "C" void qcom_dwc3_publish(void) {
++    if (!s9uBoard() && !gThorHost) return;
+     do {
++        if (!mapRegion(gGlobals, kAppleWindow, 0x2000) || !mapRegion(gXhciRegs, kCore, 0x8000)) {stage(-17); break;}
++        gRoleLock = IOLockAlloc();
++        if (!gRoleLock) {stage(-17); break;}
++        if (gUsbHostOnly) {
++            // usb-host-only=1, for bring-up: the host role from boot, without the device controller.
++            stage(10);
++            gDeviceStackAllowed = false;
++            __atomic_store_n(&gCoreRole, kRoleNone, __ATOMIC_RELEASE);
++            qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, false);
++            gRoleApplied = kRoleNone;
++            gForceHost = true;
++            thread_t thread = nullptr;
++            if (kernel_thread_start(roleThread, nullptr, &thread) != KERN_SUCCESS) {stage(-17); break;}
++            thread_deallocate(thread);
++            stage(11);
++            __atomic_thread_fence(__ATOMIC_RELEASE);
++            if (!gS9uHost && !gThorHost) wantRole(kRoleHost);   // usbhost: on S9U the port decides
++            stage(12);
++            break;
++        }
+         OSData *zero = OSData::withBytes("\0\0\0\0", 1);
+         QcomDwc3Nub *nub = OSTypeAlloc(QcomDwc3Nub);
+         IOService *platform = IOService::getPlatform();
+@@ -940,7 +2473,24 @@ extern "C" void qcom_dwc3_publish(void) {
+         nub->setDeviceMemory(ranges);
+         nub->setName("usb-drd0");
+         nub->setProperty("bus-number", zero);
+-        nub->setProperty("configuration-string", (void *)"standardMuxOnly", 16);
++        // usb2: on S9U (macOS) standardBringup, whose configurator (one AppleUSBMux interface) is in the macOS collection;
++        // standardMuxOnly has none there, and configd waits for a lockdownd macOS does not have.
++        // usb4 (B4b84): on S9U ncmBringup (AppleUSBNCMControl + AppleUSBNCMData, the configurator is in the collection; the profile
++        // adds AppleUSBDeviceNCM as a prelink root), so the host sees a USB network device. s9ucfg=<0..2> picks another
++        // (S9uUsbNcm.h; not on the command line). The NCM kext is loaded before the controller starts, as AppleUSBXDCI is.
++        if (s9uBoard()) {
++            unsigned v = 0, len = 0;
++            // usb5 (B4b85): segment A's configuration unless s9ucfg says otherwise; AppleUSBDeviceNCM loaded in any case.
++            // usb6 (B4b86): segment 0 is ncmBringup (S9uUsbSeg.h, S9U_SEG_SWITCH 0): the USB network is up from s9udev on; the
++            // standardBringup fallback at 60 s does not run (configuration index 1).
++            const int given = PE_parse_boot_argn("s9ucfg", &v, sizeof v) ? 1 : 0;
++            const uint32_t w = given ? s9u_cfg_word(1, v) : (s9u_seg_cfg(0) | S9U_CFG_SEEN);
++            const char *cfg = s9u_cfg_name(s9u_cfg_index(w), &len);
++            native_s9u_uncm[0] = w;
++            if ((s9u_cfg_funcs(s9u_cfg_index(w)) | s9u_cfg_funcs(s9u_seg_cfg(1))) & 6u)
++                native_s9u_uncm[1] = 1u << 28 | ((uint32_t)OSKextLoadKextWithIdentifier("com.apple.driver.AppleUSBDeviceNCM") & 0x0fffffffu);
++            nub->setProperty("configuration-string", (void *)cfg, len);
++        } else nub->setProperty("configuration-string", (void *)"standardMuxOnly", 16);
+         // snps,dis-u1-entry-quirk, snps,dis-u2-entry-quirk.
+         nub->setProperty("u1-init-disable", true);
+         nub->setProperty("u2-init-disable", true);
+@@ -951,9 +2501,10 @@ extern "C" void qcom_dwc3_publish(void) {
+         QcomDwc3Xdci *controller = OSTypeAlloc(QcomDwc3Xdci);
+         if (!controller || !controller->init()) {stage(-14); break;}
+         if (!controller->attach(nub)) {stage(-15); break;}
++        qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, true);
+         const bool started = controller->start(nub);
+         native_usb_stats[19] = started;
+-        if (!started) {stage(-16); break;}
++        if (!started) {qcom_dwc3_host_tracker_set_role(&gUsbHostTracker, false); stage(-16); break;}
+         stage(11);
+         gController = controller;
+         gDeviceNub = nub;
+@@ -964,11 +2515,9 @@ extern "C" void qcom_dwc3_publish(void) {
+         // plugged in and to run the change of role.
+         unsigned forced = 0;
+         PE_parse_boot_argn("usb-host", &forced, sizeof forced);
+-        gRoleLock = IOLockAlloc();
+-        if (!gRoleLock || !mapRegion(gGlobals, kAppleWindow, 0x1000) || !mapRegion(gXhciRegs, kCore, 0x1000) ||
+-            kernel_thread_start(roleThread, nullptr, &thread) != KERN_SUCCESS) {stage(-17); break;}
++        if (kernel_thread_start(roleThread, nullptr, &thread) != KERN_SUCCESS) {stage(-17); break;}
+         thread_deallocate(thread);
+-        if (forced && kernel_thread_start(forceHostThread, reinterpret_cast<void *>((uintptr_t)forced), &thread) == KERN_SUCCESS) thread_deallocate(thread);
++        if (forced && !s9uBoard() && kernel_thread_start(forceHostThread, reinterpret_cast<void *>((uintptr_t)forced), &thread) == KERN_SUCCESS) thread_deallocate(thread);
+         __atomic_thread_fence(__ATOMIC_RELEASE);
+         // The cable as the charger firmware reports it; it may have answered before the controller existed. With neither yet, the device
+         // role: a host needs no action from this end to be seen.
+@@ -977,3 +2526,193 @@ extern "C" void qcom_dwc3_publish(void) {
+         stage(12);
+     } while (false);
+ }
++
++extern "C" size_t qcom_dwc3_format_diag(char *out, size_t cap) {
++    if (!out || !cap) return 0;
++    size_t pos = 0;
++    auto append = [&](const char *fmt, ...) __attribute__((format(printf, 2, 3))) {
++        if (pos >= cap) return;
++        va_list ap;
++        va_start(ap, fmt);
++        const int n = vsnprintf(out + pos, cap - pos, fmt, ap);
++        va_end(ap);
++        if (n > 0) pos = (static_cast<size_t>(n) < cap - pos) ? pos + static_cast<size_t>(n) : cap - 1;
++    };
++    const bool transitioning = __atomic_load_n(&gCoreTransitioning, __ATOMIC_ACQUIRE) != 0;
++    const bool hostActive = __atomic_load_n(&gHostRoleActive, __ATOMIC_ACQUIRE);
++#if defined(QCOM_DWC3_HAS_XHCI_INTR_HOOKS)
++    const unsigned hookOn = 1u;
++#else
++    const unsigned hookOn = 0u;
++#endif
++    append("usb: stage=%d id=%x hw=%x/%x/%x gdsc=%x/%x smmu=%x rep=%x rails=%x vbus_ovr=%x irqs=%u pwr=%u/%u\n",
++           (int)native_usb_stats[0], native_usb_stats[1], native_usb_stats[2], native_usb_stats[3], native_usb_stats[4],
++           native_usb_stats[5], native_usb_stats[6], native_usb_stats[7], native_usb_stats[8], native_usb_stats[9],
++           native_usb_stats[10], native_usb_stats[11], native_usb_stats[12], native_usb_stats[13]);
++    append("core: rst=%x dsts=%x dcfg=%x gctl=%x phy=%x start=%u power=%x load=%x ss_en=%u rev=%u retimer=%x rm=%u pcs=%x ucsi=%x/%x/%x/%x cam=%x\n",
++           native_usb_stats[14], native_usb_stats[15], native_usb_stats[16], native_usb_stats[17], native_usb_stats[18],
++           native_usb_stats[19], native_usb_stats[20], native_usb_stats[21], gSuperSpeed ? 1u : 0u,
++           native_usb_stats[34], native_usb_stats[32], (unsigned)gRetimerMode, native_usb_stats[33],
++           native_usb_stats[40], native_usb_stats[41], native_usb_stats[42], native_usb_stats[43],
++           (unsigned)gUcsi.cam_supported);
++    append("role: r=%x n=%u xhci=%x trans=%u host_act=%u quirks=%x ss_arg=%u ho=%u smmu_m0=%u cnr=%x/%ums tree=%u pm=%u/%u/%u/%u/%u/%u/%u u3=%u/%u/%u lohi=%u/%u dp=%u/%u/%u usb_host=%u\n",
++           native_usb_stats[44], native_usb_stats[45], native_usb_stats[46],
++           transitioning ? 1u : 0u, hostActive ? 1u : 0u, gHostQuirksApplied,
++           gUsbSsDisabled ? 0u : 1u, gUsbHostOnly ? 1u : 0u, gSmmuCoherentM0 ? 1u : 0u,
++           gCnrSts, gCnrMs, platformPowerTree() ? 1u : 0u,
++           gHostPowerForced, gHostPortPmForced, gHostPortPmReassert, gHostPortsSeen, gHostHubsSeen, gHostDevsSeen, gHostClassPmForced,
++           gPortU3Guard ? 1u : 0u, gPortU3Blocked, gDbU3Saw,
++           gXhciLoHi ? 1u : 0u, gXhciMixed64 ? 1u : 0u,
++           __atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) ? 1u : 0u,
++           __atomic_load_n(&gDpFourLane, __ATOMIC_ACQUIRE) ? 1u : 0u,
++           __atomic_load_n(&gDpReverse, __ATOMIC_ACQUIRE) ? 1u : 0u,
++           qcom_dwc3_usb_host_attached() ? 1u : 0u);
++    if (gGlobals.va && !transitioning) {
++        append("dwc3: ver=%x type=%x gsbus=%x/%x gctl=%x gsts=%x guctl1=%x guctl=%x guctl2=%x guctl3=%x u2phy=%x u3pipe=%x lluctl=%x gfladj=%x ltssm=%x\n",
++               gGlobals.va[0x1a0 / 4], gGlobals.va[0x1a4 / 4],
++               gGlobals.va[0x100 / 4], gGlobals.va[0x104 / 4],
++               gGlobals.va[0x110 / 4], gGlobals.va[0x118 / 4],
++               gGlobals.va[0x11c / 4], gGlobals.va[0x12c / 4],
++               gGlobals.va[0x19c / 4], gGlobals.va[0x60c / 4],
++               gGlobals.va[0x200 / 4], gGlobals.va[0x2c0 / 4],
++               gGlobals.va[0x1024 / 4], gGlobals.va[0x630 / 4], gGlobals.va[0x164 / 4]);
++    }
++    if (gScratch.va && !transitioning) {
++        append("qscr: cfg=%x hs=%x hsc=%x ss=%x\n",
++               gScratch.va[0x08 / 4], gScratch.va[0x10 / 4],
++               gScratch.va[0x14 / 4], gScratch.va[0x30 / 4]);
++    }
++    if (gSmmu.va) {
++        const volatile uint32_t *cb = gSmmu.va + (gSmmuPages + gSmmuBank) * 1024;
++        const uint64_t far = readReg64LoHi(cb + 0x60 / 4);
++        append("smmu: gfsr=%x cb_fsr=%x cb_far=%llx cb_fsynr0=%x idr2=%x tcr2=%x\n",
++               gSmmu.va[0x48 / 4], cb[0x58 / 4], (unsigned long long)far, cb[0x68 / 4],
++               gSmmuIdr2, gSmmuTcr2);
++    }
++    append("sec: hook=%u att=%u mi1=%u polls=%u fast=%u drain=%u prog=%u skip=%u n_iman=%x n_erdp=%llx->%llx i_iman=%x i_erdp=%llx->%llx db=%u/%u last=%u/%x rc=%x\n",
++           hookOn, gXhciDiag.secAttached, gUsbMaxIntrs1 ? 1u : 0u, gXhciDiag.secPolls, gXhciDiag.secFastPolls, gXhciDiag.secDrains, gXhciDiag.secProgress, gXhciDiag.secSkip,
++           gXhciDiag.normIman, (unsigned long long)gXhciDiag.normBefore, (unsigned long long)gXhciDiag.normAfter,
++           gXhciDiag.isoIman, (unsigned long long)gXhciDiag.isoBefore, (unsigned long long)gXhciDiag.isoAfter,
++           gXhciDiag.dbCmd, gXhciDiag.dbEp0, gXhciDiag.dbLastSlot, gXhciDiag.dbLastTarget, gXhciDiag.dbLastRc);
++    if (hostActive && !transitioning && gXhciRegs.va) {
++        const uint32_t capLen = gXhciRegs.va[0] & 0xffu;
++        const uint32_t hcs1 = gXhciRegs.va[1];
++        const uint32_t hcc1 = gXhciRegs.va[0x10 / 4];
++        const uint32_t dboff = gXhciRegs.va[0x14 / 4] & ~3u;
++        const uint32_t rtsoff = gXhciRegs.va[0x18 / 4] & ~0x1fu;
++        const uint32_t maxIntrs = (hcs1 >> 8) & 0x7ffu;
++        append("xhci: cap=%x hcs1=%x(slots=%u,intrs=%u,ports=%u) hcc1=%x db=%x rts=%x dev=%u last=%x\n",
++               gXhciRegs.va[0], hcs1, hcs1 & 0xffu, maxIntrs, (hcs1 >> 24) & 0xffu,
++               hcc1, dboff, rtsoff, native_usb_stats[52], native_usb_stats[53]);
++        if (capLen >= 0x20 && capLen <= 0x100 && !(capLen & 3u)) {
++            const volatile uint32_t *op = gXhciRegs.va + capLen / 4;
++            const uint64_t crcr = readReg64LoHi(op + 0x18 / 4);
++            const uint64_t dcbaap = readReg64LoHi(op + 0x30 / 4);
++            append("op: cmd=%x sts=%x pg=%x crcr=%llx dcbaap=%llx p1=%x p2=%x\n",
++                   op[0], op[1], op[2], (unsigned long long)crcr, (unsigned long long)dcbaap,
++                   op[0x400 / 4], op[0x410 / 4]);
++            const uint32_t pwTotal = __atomic_load_n(&gPortWriteCount, __ATOMIC_RELAXED);
++            if (pwTotal) {
++                const uint32_t show = pwTotal < 6u ? pwTotal : 6u;
++                const uint32_t start = pwTotal - show;
++                append("pw(%u):", pwTotal);
++                for (uint32_t k = 0; k < show; ++k) {
++                    const PortWriteEntry &e = gPortWriteLog[(start + k) % 6u];
++                    append(" p%u:%x->%x(%x)", e.port, e.oldVal, e.reqVal, e.finalVal);
++                }
++                append("\n");
++            }
++            const uint64_t dcbaaBase = dcbaap & ~63ull;
++            uint32_t ptrWords[4];
++            if (dcbaaBase && readDmaWords(dcbaaBase + 8u, ptrWords)) {
++                const uint64_t devCtx = static_cast<uint64_t>(ptrWords[0]) | (static_cast<uint64_t>(ptrWords[1]) << 32);
++                const uint32_t stride = (hcc1 & (1u << 2)) ? 64u : 32u;
++                uint32_t ep0[4];
++                if (devCtx && !(devCtx & 63u) && readDmaWords(devCtx + stride, ep0)) {
++                    const uint64_t deq = (static_cast<uint64_t>(ep0[2]) & ~15ull) | (static_cast<uint64_t>(ep0[3]) << 32);
++                    append("ep0: st=%u type=%u mps=%u cerr=%u deq=%llx\n",
++                           ep0[0] & 7u, (ep0[1] >> 3) & 7u, ep0[1] >> 16, (ep0[1] >> 1) & 3u, (unsigned long long)deq);
++                }
++            }
++        }
++        append("ev1: idx=%u type=%u slot=%u ep=%u cc=%u len=%u w=%x/%x/%x/%x\n",
++               gLastIr1Idx, (gLastIr1Event[3] >> 10) & 63u, gLastIr1Event[3] >> 24,
++               (gLastIr1Event[3] >> 16) & 31u, gLastIr1Event[2] >> 24, gLastIr1Event[2] & 0xffffffu,
++               gLastIr1Event[0], gLastIr1Event[1], gLastIr1Event[2], gLastIr1Event[3]);
++        auto appendFail = [&](const char *tag, const XhciFailSnap &f) {
++            if (!f.count) return;
++            append("%s: c=%u i=%u cc=%u l=%u p=%x/%x ev=%x/%x/%x/%x t0=%u:%x/%x/%x/%x t1=%u:%x/%x/%x/%x t2=%u:%x/%x/%x/%x sl=%u:%x/%x/%x/%x e0=%u:%x/%x/%x/%x\n",
++                   tag, f.count, f.idx, f.ev[2] >> 24, f.ev[2] & 0xffffffu, f.p1, f.p2,
++                   f.ev[0], f.ev[1], f.ev[2], f.ev[3],
++                   f.haveTrb, f.trb[0], f.trb[1], f.trb[2], f.trb[3],
++                   f.haveTrb1, f.trb1[0], f.trb1[1], f.trb1[2], f.trb1[3],
++                   f.haveTrb2, f.trb2[0], f.trb2[1], f.trb2[2], f.trb2[3],
++                   f.haveSlot, f.slot[0], f.slot[1], f.slot[2], f.slot[3],
++                   f.haveEp0, f.ep0[0], f.ep0[1], f.ep0[2], f.ep0[3]);
++        };
++        appendFail("pf1", gPreFail);
++        appendFail("ff1", gFirstFail);
++        if (gLastFail.count > 1u) appendFail("lf1", gLastFail);
++        appendFail("st1", gStuckEp0);
++        if (rtsoff >= 0x20 && rtsoff + 0x80u <= 0x8000u) {
++            const volatile uint32_t *ir0 = gXhciRegs.va + (rtsoff + 0x20u) / 4;
++            uint32_t ev0Idx = 0, ev0[4] = {};
++            if (readRingLastEvent(ir0, ev0Idx, ev0)) {
++                append("ev0: idx=%u type=%u slot=%u cc=%u w=%x/%x/%x/%x\n",
++                       ev0Idx, (ev0[3] >> 10) & 63u, ev0[3] >> 24, ev0[2] >> 24,
++                       ev0[0], ev0[1], ev0[2], ev0[3]);
++            }
++            if ((ir0[2] & 0xffffu) >= 1u) {
++                uint32_t seg[4];
++                if (readDmaWords(readReg64LoHi(ir0 + 4) & ~63ull, seg)) {
++                    const uint64_t base = static_cast<uint64_t>(seg[0]) | (static_cast<uint64_t>(seg[1]) << 32);
++                    const uint32_t len = seg[2] & 0xffffu;
++                    const uint64_t erdp = readReg64LoHi(ir0 + 6) & ~15ull;
++                    if (base && len >= 16u && len <= 4096u && erdp >= base && erdp - base < 16ull * len) {
++                        const uint32_t endIdx = static_cast<uint32_t>((erdp - base) / 16u);
++                        uint32_t foundIdx[4] = {};
++                        uint32_t foundEv[4][4] = {};
++                        uint32_t foundCount = 0u;
++                        const uint32_t scanMax = len < 64u ? len : 64u;
++                        for (uint32_t step = 1u; step <= scanMax && foundCount < 4u; ++step) {
++                            const uint32_t idx = (endIdx + len - step) % len;
++                            uint32_t ev[4];
++                            if (!readDmaWords(base + 16ull * idx, ev)) continue;
++                            const uint32_t t = (ev[3] >> 10) & 63u;
++                            if (t == 0u || t == 39u) continue;  // skip empty slots & MFINDEX Wrap events
++                            foundIdx[foundCount] = idx;
++                            memcpy(foundEv[foundCount], ev, 16);
++                            ++foundCount;
++                        }
++                        for (uint32_t k = 0; k < foundCount; ++k) {
++                            const uint32_t rev = foundCount - 1u - k;
++                            const uint32_t idx = foundIdx[rev];
++                            const uint32_t *ev = foundEv[rev];
++                            uint32_t ctrb[4] = {};
++                            const uint32_t t = (ev[3] >> 10) & 63u;
++                            uint8_t haveC = 0u;
++                            if (t == 33u) {
++                                const uint64_t cpa = static_cast<uint64_t>(ev[0]) | (static_cast<uint64_t>(ev[1]) << 32);
++                                if (readDmaWords(cpa, ctrb)) haveC = 1u;
++                            }
++                            append("c%u: i=%u t=%u s=%u cc=%u ev=%x/%x/%x/%x cmd=%u:%x/%x/%x/%x\n",
++                                   k, idx, t, ev[3] >> 24, ev[2] >> 24,
++                                   ev[0], ev[1], ev[2], ev[3],
++                                   haveC, ctrb[0], ctrb[1], ctrb[2], ctrb[3]);
++                        }
++                    }
++                }
++            }
++            for (unsigned i = 0; i < 3 && i < maxIntrs; ++i) {
++                const uint32_t off = rtsoff + 0x20u + i * 0x20u;
++                if (off + 0x20u > 0x8000u) break;
++                const volatile uint32_t *ir = gXhciRegs.va + off / 4;
++                append("ir%u: iman=%x imod=%x erstsz=%x erstba=%llx erdp=%llx\n",
++                       i, ir[0], ir[1], ir[2],
++                       (unsigned long long)readReg64LoHi(ir + 4),
++                       (unsigned long long)readReg64LoHi(ir + 6));
++            }
++        }
++    }
++    return pos;
++}
+diff --git a/QcomUcsi.h b/QcomUcsi.h
+index 7f9c29f..78e3e2b 100644
+--- a/QcomUcsi.h
++++ b/QcomUcsi.h
+@@ -12,6 +12,9 @@
+  * comes back in out. */
+ #ifndef QCOM_UCSI_H
+ #define QCOM_UCSI_H
++#ifndef __cplusplus
++#include <stdbool.h>
++#endif
+ #include <stdint.h>
+ #include <string.h>
+ #define QCOM_UCSI_OWNER 32779u
+@@ -47,7 +50,10 @@ static const uint64_t
+     kUcsiEnableAll = 0x05ull | 0xdbe70000ull,
+     kUcsiGetCapability = 0x06ull,
+     kUcsiCmdGetConnCap = 0x07ull,
++    kUcsiCmdGetAltModes = 0x0cull,
++    kUcsiCmdGetCamSup = 0x0dull,
+     kUcsiStatus = 0x12ull | (1ull << 16),
++    kUcsiGetErrorStatus = 0x13ull,
+     kUcsiAckCommand = 0x04ull | (1ull << 17),
+     kUcsiAckChange = 0x04ull | (1ull << 16),
+     kUcsiDataHost = 0x09ull | (1ull << 16) | (1ull << 23) | (1ull << 25);
+@@ -66,7 +72,7 @@ enum QcomUcsiState {
+     kUcsiSetDataHost,
+     kUcsiAckDataHost,
+     kUcsiFailed,
+-    /* SharkyWoA UCSI 1.2/2.0 init + recovery states */
++    /* UCSI 1.2/2.0 init, connector-change, error-status, and recovery states */
+     kUcsiEnableMin,
+     kUcsiAckEnableMin,
+     kUcsiGetCap,
+@@ -79,24 +85,36 @@ enum QcomUcsiState {
+     kUcsiIndRead,
+     kUcsiAckStaleCc,
+     kUcsiCancelling,
+-    kUcsiAckCancel
++    kUcsiAckCancel,
++    kUcsiGetInitAltModes,
++    kUcsiAckInitAltModes,
++    kUcsiGetCamSup,
++    kUcsiAckCamSup,
++    kUcsiAskPostStatus,
++    kUcsiAckPostStatus,
++    kUcsiGetErrStatus,
++    kUcsiAckErrStatus
+ };
+ enum {kUcsiPartnerDfp = 1, kUcsiPartnerUfp = 2, kUcsiPartnerCableUfp = 4};
+ enum {kUcsiPwrOpModePd = 3};
+-enum {kUcsiPollMs = 20, kUcsiPollsPerCommand = 250};
++enum {kUcsiPollMs = 20, kUcsiPollsPerCommand = 250, kUcsiBusyGracePolls = 150, kUcsiMaxRecoveries = 3};
+ struct QcomUcsi {
+     int state;
+     uint32_t buffer_bytes, version, cci, status, polls, polling, changes, errors, connection_generation;
+     int change_pending, change_read;   /* connector change latched; status read and awaiting ACK_CI */
+     int connected, partner, usb, status_valid;   /* latest GET_CONNECTOR_STATUS */
+     int data_host_requested, data_host_error, connect_change_latched;
+-    /* SharkyWoA UCSI 1.2/2.0 metadata & recovery tracking */
++    int usb_host_attached;   /* external USB host active on DWC3 XDCI; blocks SET_UOR(DFP) */
++    /* UCSI 1.2/2.0 metadata & recovery tracking */
+     uint8_t num_connectors, init_conn_idx, active_conn, pending_conn_change;
+     uint16_t features;
+     uint32_t last_conn_cap;
+     uint64_t ntfy_mask;
+     uint8_t power_op_mode, power_dir;
+-    int cmd_had_error, ready, cancel_next_state;
++    uint8_t cam_supported, post_change_pending, post_loops;
++    uint16_t init_alt_svid, last_err_status;
++    int cmd_had_error, cmd_need_err_status, ready, cancel_next_state, err_resume_state;
++    uint32_t busy_polls, recoveries;
+ };
+ static inline void ucsi_put32(uint8_t *p, uint32_t v) {p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);}
+ static inline uint32_t ucsi_get32(const uint8_t *p) {return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;}
+@@ -140,15 +158,28 @@ static inline uint32_t ucsi_start(struct QcomUcsi *u, uint8_t *out) {
+     return ucsi_read_request(out);
+ }
+ static inline uint32_t ucsi_command(struct QcomUcsi *u, int state, uint8_t *out, uint64_t control) {
+-    u->state = state; u->polls = 0; u->polling = 0; u->cmd_had_error = 0;
++    u->state = state; u->polls = 0; u->polling = 0; u->cmd_had_error = 0; u->cmd_need_err_status = 0; u->busy_polls = 0;
+     return ucsi_write_request(u, out, control);
+ }
++static inline uint32_t ucsi_ack_after_cmd(struct QcomUcsi *u, int ack_state, uint32_t cci, uint8_t *out) {
++    const int had_err = (cci & (kUcsiCciError | kUcsiCciNotSupported)) != 0u;
++    const int need_err_st = (cci & kUcsiCciError) != 0u && !(cci & kUcsiCciNotSupported);
++    const uint32_t n = ucsi_command(u, ack_state, out, kUcsiAckCommand);
++    u->cmd_had_error = had_err;
++    u->cmd_need_err_status = need_err_st;
++    return n;
++}
++static inline uint32_t ucsi_read_error_status(struct QcomUcsi *u, int resume_state, uint8_t *out) {
++    u->err_resume_state = resume_state;
++    return ucsi_command(u, kUcsiGetErrStatus, out, kUcsiGetErrorStatus);
++}
+ static inline void ucsi_apply_conn_status(struct QcomUcsi *u, uint32_t status) {
+     /* UCSI_CONSTAT: change_connect bit 14, opmode bits 18:16, connected bit 19,
+      * power_dir bit 20, partner flag USB bit 21, partner type bits 31:29. */
+     const int connected = (int)((status >> 19) & 1u);
+     const int connect_change = (int)((status >> 14) & 1u);
+     if (!u->status_valid || connected != u->connected || (connect_change && !u->connect_change_latched)) {
++        if (u->status_valid) u->usb_host_attached = 0;
+         u->connection_generation++;
+         u->data_host_requested = u->data_host_error = 0;
+     }
+@@ -160,6 +191,7 @@ static inline void ucsi_apply_conn_status(struct QcomUcsi *u, uint32_t status) {
+     u->usb = (int)((status >> 21) & 1u);
+     u->partner = (int)(status >> 29);
+     u->status_valid = 1;
++    if (!u->connected || u->partner != kUcsiPartnerDfp) u->usb_host_attached = 0;
+     if (!u->connected) {u->data_host_requested = 0; u->data_host_error = 0;}
+ }
+ static inline uint32_t ucsi_after_cancel_or_err(struct QcomUcsi *u, int state, uint8_t *out) {
+@@ -169,6 +201,12 @@ static inline uint32_t ucsi_after_cancel_or_err(struct QcomUcsi *u, int state, u
+     case kUcsiEnabling:
+         u->state = kUcsiFailed; u->polling = 0; return 0;
+     case kUcsiGetConnCap:
++        if (u->features & kUcsiCapAltModeDetails) {
++            return ucsi_command(u, kUcsiGetInitAltModes, out,
++                                kUcsiCmdGetAltModes | ((uint64_t)u->init_conn_idx << 24));
++        }
++        return ucsi_command(u, kUcsiGetInitStatus, out, 0x12ull | ((uint64_t)u->init_conn_idx << 16));
++    case kUcsiGetInitAltModes:
+         return ucsi_command(u, kUcsiGetInitStatus, out, 0x12ull | ((uint64_t)u->init_conn_idx << 16));
+     case kUcsiGetInitStatus:
+         if (u->init_conn_idx < u->num_connectors) {
+@@ -179,14 +217,22 @@ static inline uint32_t ucsi_after_cancel_or_err(struct QcomUcsi *u, int state, u
+         return ucsi_command(u, kUcsiEnabling, out, 0x05ull | u->ntfy_mask);
+     case kUcsiSetDataHost:
+         u->data_host_error = 1;
++        u->post_loops = 0;
+         u->state = kUcsiReady; u->polling = 0; return 0;
+     case kUcsiAskStatus:
+-        if (u->pending_conn_change) {
++    case kUcsiGetCamSup:
++        if (u->change_read || u->pending_conn_change) {
+             u->pending_conn_change = 0;
+             u->change_read = 0; u->changes++;
+             return ucsi_command(u, kUcsiAckChangeSent, out, kUcsiAckChange);
+         }
++        u->post_loops = 0;
+         u->state = kUcsiReady; u->polling = 0; return 0;
++    case kUcsiAskPostStatus:
++        u->post_loops = 0;
++        u->state = kUcsiReady; u->polling = 0; return 0;
++    case kUcsiGetErrStatus:
++        return ucsi_after_cancel_or_err(u, u->err_resume_state, out);
+     default:
+         u->state = u->ready ? kUcsiReady : kUcsiFailed; u->polling = 0; return 0;
+     }
+@@ -203,18 +249,24 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+     const uint8_t *mi = buffer + kUcsiOffMessageIn;
+     u->cci = cci;
+     if (!u->version) u->version = ucsi_get16(buffer + kUcsiOffVersion);
+-    /* Check BUSY: during init/ready commands (non-PPM_RESET), issue CANCEL per UCSI 6.5.2. */
++    /* Check BUSY: poll briefly for transient PPM busy before escalating to CANCEL per UCSI 6.5.2. */
+     if (cci & kUcsiCciBusy) {
+         if (u->state == kUcsiPostEnableRead || u->state == kUcsiIndRead) {
+-            u->state = kUcsiReady; u->polling = 0; return 0;
++            u->state = kUcsiReady; u->polling = 0; u->busy_polls = 0; return 0;
+         }
+         if (u->state != kUcsiResetting && u->state != kUcsiFirstRead && u->state != kUcsiReady &&
+             u->state != kUcsiCancelling && u->state != kUcsiAckCancel) {
++            if (u->ready && ++u->busy_polls < kUcsiBusyGracePolls) {
++                u->polling = 1;
++                return 0;
++            }
++            u->busy_polls = 0;
+             return ucsi_busy_cancel(u, out);
+         }
+         u->polling = u->state != kUcsiReady;
+         return 0;
+     }
++    u->busy_polls = 0;
+     const uint32_t conn = (cci >> 1) & 0x7fu;
+     if (conn >= 1u && conn <= 3u && !u->change_read && u->ready) {
+         u->change_pending = 1;
+@@ -241,12 +293,13 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+         break;
+     case kUcsiEnableMin:
+         if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
+-            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {u->errors++; u->cmd_had_error = 1;}
+-            return ucsi_command(u, kUcsiAckEnableMin, out, kUcsiAckCommand);
++            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) u->errors++;
++            return ucsi_ack_after_cmd(u, kUcsiAckEnableMin, cci, out);
+         }
+         break;
+     case kUcsiAckEnableMin:
+         if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiEnableMin, out);
+             if (u->cmd_had_error) {u->state = kUcsiFailed; u->polling = 0; return 0;}
+             return ucsi_command(u, kUcsiGetCap, out, kUcsiGetCapability);
+         }
+@@ -254,7 +307,7 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+     case kUcsiGetCap:
+         if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
+             if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {
+-                u->errors++; u->cmd_had_error = 1;
++                u->errors++;
+             } else {
+                 uint8_t ncon = mi[4] & 0x7fu;
+                 if (ncon == 0u) ncon = 1u;
+@@ -262,11 +315,12 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+                 u->num_connectors = ncon;
+                 u->features = ucsi_get16(mi + 5);
+             }
+-            return ucsi_command(u, kUcsiAckGetCap, out, kUcsiAckCommand);
++            return ucsi_ack_after_cmd(u, kUcsiAckGetCap, cci, out);
+         }
+         break;
+     case kUcsiAckGetCap:
+         if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiGetCap, out);
+             if (u->cmd_had_error) {u->state = kUcsiFailed; u->polling = 0; return 0;}
+             u->init_conn_idx = 1;
+             return ucsi_command(u, kUcsiGetConnCap, out, kUcsiCmdGetConnCap | ((uint64_t)u->init_conn_idx << 16));
+@@ -274,25 +328,45 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+         break;
+     case kUcsiGetConnCap:
+         if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
+-            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {u->errors++; u->cmd_had_error = 1;}
++            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) u->errors++;
+             else if (u->init_conn_idx == 1u) u->last_conn_cap = ucsi_get32(mi);
+-            return ucsi_command(u, kUcsiAckGetConnCap, out, kUcsiAckCommand);
++            return ucsi_ack_after_cmd(u, kUcsiAckGetConnCap, cci, out);
+         }
+         break;
+     case kUcsiAckGetConnCap:
+         if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiGetConnCap, out);
++            /* Match Linux ucsi_register_altmodes(): only query connector alt modes when UCSI_CAP_ALT_MODE_DETAILS is set. */
++            if (u->features & kUcsiCapAltModeDetails) {
++                return ucsi_command(u, kUcsiGetInitAltModes, out,
++                                    kUcsiCmdGetAltModes | ((uint64_t)u->init_conn_idx << 24));
++            }
++            return ucsi_command(u, kUcsiGetInitStatus, out, 0x12ull | ((uint64_t)u->init_conn_idx << 16));
++        }
++        break;
++    case kUcsiGetInitAltModes:
++        if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
++            if (!(cci & (kUcsiCciError | kUcsiCciNotSupported)) && u->init_conn_idx == 1u)
++                u->init_alt_svid = ucsi_get16(mi);
++            return ucsi_ack_after_cmd(u, kUcsiAckInitAltModes, cci, out);
++        }
++        break;
++    case kUcsiAckInitAltModes:
++        if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiGetInitAltModes, out);
+             return ucsi_command(u, kUcsiGetInitStatus, out, 0x12ull | ((uint64_t)u->init_conn_idx << 16));
+         }
+         break;
+     case kUcsiGetInitStatus:
+         if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
+-            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {u->errors++; u->cmd_had_error = 1;}
++            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) u->errors++;
+             else if (u->init_conn_idx == 1u) ucsi_apply_conn_status(u, ucsi_get32(mi));
+-            return ucsi_command(u, kUcsiAckInitStatus, out, kUcsiAckCommand);
++            return ucsi_ack_after_cmd(u, kUcsiAckInitStatus, cci, out);
+         }
+         break;
+     case kUcsiAckInitStatus:
+         if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiGetInitStatus, out);
+             if (u->init_conn_idx < u->num_connectors) {
+                 u->init_conn_idx++;
+                 return ucsi_command(u, kUcsiGetConnCap, out, kUcsiCmdGetConnCap | ((uint64_t)u->init_conn_idx << 16));
+@@ -303,14 +377,15 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+         break;
+     case kUcsiEnabling:
+         if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
+-            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {u->errors++; u->cmd_had_error = 1;}
+-            return ucsi_command(u, kUcsiAckEnable, out, kUcsiAckCommand);
++            if (cci & (kUcsiCciError | kUcsiCciNotSupported)) u->errors++;
++            return ucsi_ack_after_cmd(u, kUcsiAckEnable, cci, out);
+         }
+         break;
+     case kUcsiAckEnable:
+         if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiEnabling, out);
+             if (u->cmd_had_error) {u->state = kUcsiFailed; u->polling = 0; return 0;}
+-            u->ready = 1;
++            u->ready = 1; u->recoveries = 0; u->post_loops = 0;
+             u->state = kUcsiPostEnableRead; u->polls = 0; u->polling = 0;
+             return ucsi_read_request(out);
+         }
+@@ -347,20 +422,21 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+         break;
+     case kUcsiAskStatus:
+         if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {
+-            u->errors++; u->cmd_had_error = 1;
+-            return ucsi_command(u, kUcsiAckStatus, out, kUcsiAckCommand);
++            u->errors++;
++            return ucsi_ack_after_cmd(u, kUcsiAckStatus, cci, out);
+         }
+         if (cci & kUcsiCciCommandComplete) {
+             if (u->active_conn == 1u) ucsi_apply_conn_status(u, ucsi_get32(mi));
+-            return ucsi_command(u, kUcsiAckStatus, out, kUcsiAckCommand);
++            return ucsi_ack_after_cmd(u, kUcsiAckStatus, cci, out);
+         }
+         break;
+     case kUcsiAckStatus:
+         if (cci & kUcsiCciAckComplete) {
+-            /* UCSI 6.5.4: separate ACK_CC_CI with CONNECTOR_CHANGE bit (bit 16 ONLY). */
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiAskStatus, out);
++            /* Query GET_CAM_SUPPORTED before ACK_CI per Linux ucsi_handle_connector_change() so PPMs
++             * expecting the alt-mode query do not stall; NOT_SUPPORTED/ERROR is non-fatal. */
+             if (u->change_read) {
+-                u->change_read = 0; u->pending_conn_change = 0; u->changes++;
+-                return ucsi_command(u, kUcsiAckChangeSent, out, kUcsiAckChange);
++                return ucsi_command(u, kUcsiGetCamSup, out, kUcsiCmdGetCamSup | ((uint64_t)u->active_conn << 16));
+             }
+             if (u->change_pending) {
+                 const uint8_t next_conn = u->pending_conn_change ? u->pending_conn_change : 1u;
+@@ -368,10 +444,26 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+                 u->change_pending = 0; u->change_read = 1;
+                 return ucsi_command(u, kUcsiAskStatus, out, 0x12ull | ((uint64_t)next_conn << 16));
+             }
++            u->post_loops = 0;
+             u->state = kUcsiReady; u->polling = 0;
+             return 0;
+         }
+         break;
++    case kUcsiGetCamSup:
++        if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
++            if (!(cci & (kUcsiCciError | kUcsiCciNotSupported)) && u->active_conn == 1u)
++                u->cam_supported = mi[0];
++            return ucsi_ack_after_cmd(u, kUcsiAckCamSup, cci, out);
++        }
++        break;
++    case kUcsiAckCamSup:
++        if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiGetCamSup, out);
++            /* UCSI 6.5.4: separate ACK_CC_CI with CONNECTOR_CHANGE bit (bit 16 ONLY). */
++            u->change_read = 0; u->pending_conn_change = 0; u->changes++;
++            return ucsi_command(u, kUcsiAckChangeSent, out, kUcsiAckChange);
++        }
++        break;
+     case kUcsiAckChangeSent:
+         if (cci & kUcsiCciAckComplete) {
+             u->connect_change_latched = 0;
+@@ -381,26 +473,71 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+                 u->change_pending = 0; u->change_read = 1;
+                 return ucsi_command(u, kUcsiAskStatus, out, 0x12ull | ((uint64_t)next_conn << 16));
+             }
++            /* Re-read GET_CONNECTOR_STATUS after ACK_CI so changes that occurred between the initial
++             * status read and ACK_CI (and were cleared by the PPM on ACK) are never missed. */
++            const uint8_t post_conn = u->active_conn ? u->active_conn : 1u;
++            u->post_change_pending = 0;
++            return ucsi_command(u, kUcsiAskPostStatus, out, 0x12ull | ((uint64_t)post_conn << 16));
++        }
++        break;
++    case kUcsiAskPostStatus:
++        if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {
++            u->errors++;
++            u->post_change_pending = 0;
++            return ucsi_ack_after_cmd(u, kUcsiAckPostStatus, cci, out);
++        }
++        if (cci & kUcsiCciCommandComplete) {
++            const uint32_t st = ucsi_get32(mi);
++            if (u->active_conn == 1u) ucsi_apply_conn_status(u, st);
++            u->post_change_pending = ((st & 0xffffu) != 0u) ? 1u : 0u;
++            return ucsi_ack_after_cmd(u, kUcsiAckPostStatus, cci, out);
++        }
++        break;
++    case kUcsiAckPostStatus:
++        if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiAskPostStatus, out);
++            if (u->change_pending || (u->post_change_pending && u->post_loops < 4u)) {
++                const uint8_t next_conn = (u->change_pending && u->pending_conn_change)
++                    ? u->pending_conn_change : (u->active_conn ? u->active_conn : 1u);
++                if (!u->change_pending) u->post_loops++;
++                u->post_change_pending = 0;
++                u->active_conn = next_conn;
++                u->change_pending = 0; u->change_read = 1;
++                return ucsi_command(u, kUcsiAskStatus, out, 0x12ull | ((uint64_t)next_conn << 16));
++            }
++            u->post_change_pending = 0; u->post_loops = 0;
+             u->state = kUcsiReady; u->polling = 0;
+             return 0;
+         }
+         break;
++    case kUcsiGetErrStatus:
++        if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
++            if (!(cci & (kUcsiCciError | kUcsiCciNotSupported))) u->last_err_status = ucsi_get16(mi);
++            return ucsi_command(u, kUcsiAckErrStatus, out, kUcsiAckCommand);
++        }
++        break;
++    case kUcsiAckErrStatus:
++        if (cci & kUcsiCciAckComplete) {
++            return ucsi_after_cancel_or_err(u, u->err_resume_state, out);
++        }
++        break;
+     case kUcsiReady:
+         if (u->change_pending) {
+             const uint8_t next_conn = u->pending_conn_change ? u->pending_conn_change : 1u;
+             u->active_conn = next_conn;
+-            u->change_pending = 0; u->change_read = 1;
++            u->change_pending = 0; u->change_read = 1; u->post_loops = 0;
+             return ucsi_command(u, kUcsiAskStatus, out, 0x12ull | ((uint64_t)next_conn << 16));
+         }
+         return 0;
+     case kUcsiSetDataHost:
+         if (cci & (kUcsiCciCommandComplete | kUcsiCciError | kUcsiCciNotSupported)) {
+             if (cci & (kUcsiCciError | kUcsiCciNotSupported)) {u->errors++; u->data_host_error = 1;}
+-            return ucsi_command(u, kUcsiAckDataHost, out, kUcsiAckCommand);
++            return ucsi_ack_after_cmd(u, kUcsiAckDataHost, cci, out);
+         }
+         break;
+     case kUcsiAckDataHost:
+         if (cci & kUcsiCciAckComplete) {
++            if (u->cmd_need_err_status) return ucsi_read_error_status(u, kUcsiSetDataHost, out);
+             if (u->data_host_error) {u->state = kUcsiReady; u->polling = 0; return 0;}
+             u->active_conn = 1;
+             return ucsi_command(u, kUcsiAskStatus, out, kUcsiStatus);
+@@ -414,8 +551,15 @@ static inline uint32_t ucsi_advance(struct QcomUcsi *u, uint8_t *out, const uint
+ }
+ /* A message of the USB-C owner. Returns the bytes to send. */
+ static inline uint32_t ucsi_receive(struct QcomUcsi *u, const uint8_t *data, uint32_t length, uint8_t *out) {
+-    if (length < 12 || ucsi_get32(data) != QCOM_UCSI_OWNER || u->state == kUcsiIdleOff || u->state == kUcsiFailed) return 0;
++    if (length < 12 || ucsi_get32(data) != QCOM_UCSI_OWNER || u->state == kUcsiIdleOff) return 0;
+     const uint32_t opcode = ucsi_get32(data + 8);
++    if (u->state == kUcsiFailed) {
++        if (opcode != kUcsiOpNotify) return 0;
++        u->recoveries = 0; u->busy_polls = 0; u->ready = 0;
++        u->change_pending = 0; u->change_read = 0; u->pending_conn_change = 0;
++        u->state = kUcsiFirstRead; u->polls = 0; u->polling = 0;
++        return ucsi_read_request(out);
++    }
+     if (opcode == kUcsiOpNotify) {
+         if (u->state == kUcsiReady) u->state = kUcsiIndRead;
+         return ucsi_read_request(out);
+@@ -430,15 +574,29 @@ static inline uint32_t ucsi_receive(struct QcomUcsi *u, const uint8_t *data, uin
+ /* Every kUcsiPollMs while polling is set. Returns the bytes to send. */
+ static inline uint32_t ucsi_tick(struct QcomUcsi *u, uint8_t *out) {
+     if (!u->polling) return 0;
+-    if (++u->polls > kUcsiPollsPerCommand) {u->state = kUcsiFailed; u->polling = 0; return 0;}
++    if (++u->polls > kUcsiPollsPerCommand) {
++        if (u->ready && u->recoveries < kUcsiMaxRecoveries) {
++            u->errors++;
++            u->recoveries++;
++            u->ready = 0;
++            u->change_pending = 0; u->change_read = 0; u->pending_conn_change = 0;
++            return ucsi_command(u, kUcsiResetting, out, kUcsiReset);
++        }
++        u->state = kUcsiFailed; u->polling = 0; return 0;
++    }
+     u->polling = 0;
+     return ucsi_read_request(out);
+ }
++static inline void ucsi_set_usb_host_attached(struct QcomUcsi *u, int attached) {
++    u->usb_host_attached = attached ? 1 : 0;
++}
+ /* MiPPS authentication uses the host data role. SET_UOR leaves the power role
+- * and the firmware's PD/PPS contract unchanged. */
++ * and the firmware's PD/PPS contract unchanged. Refuse DR_Swap while an
++ * external USB host is actively attached to the DWC3 device controller. */
+ static inline uint32_t ucsi_request_data_host(struct QcomUcsi *u, uint8_t *out) {
+     if (u->state != kUcsiReady || !u->connected || u->data_host_requested || u->data_host_error ||
+-        u->power_op_mode != kUcsiPwrOpModePd || u->partner != kUcsiPartnerDfp) return 0;
++        u->power_op_mode != kUcsiPwrOpModePd || u->partner != kUcsiPartnerDfp ||
++        u->usb_host_attached) return 0;
+     u->data_host_requested = 1;
+     return ucsi_command(u, kUcsiSetDataHost, out, kUcsiDataHost);
+ }
+@@ -446,6 +604,160 @@ static inline int ucsi_data_host(const struct QcomUcsi *u) {
+     if (u->state == kUcsiFailed || u->data_host_error) return -95;
+     if (!u->status_valid || u->state != kUcsiReady) return 0;
+     if (!u->connected) return -107;
+-    return u->partner == kUcsiPartnerUfp ? 1 : 0;
++    if (u->partner == kUcsiPartnerUfp) return 1;
++    if (u->usb_host_attached) return -16;
++    return 0;
++}
++
++/* Synopsys DWC3 device register fields (offsets from kCore + 0xc000:
++ * DCFG=0x700, DCTL=0x704, DSTS=0x70c, DALEPENA=0x720) used to detect an
++ * actively enumerated external USB host without false positives on chargers. */
++enum : uint32_t {
++    kDwc3DcfgDevAddrShift = 3u,
++    kDwc3DcfgDevAddrMask = 0x7fu << 3,
++    kDwc3DctlRunStop = 1u << 31,
++    kDwc3DctlCsftRst = 1u << 30,
++    kDwc3DstsSpeedMask = 0x7u,
++    kDwc3DstsSpeedSs = 4u,
++    kDwc3DstsSpeedSsp = 5u,
++    kDwc3DstsLinkShift = 18u,
++    kDwc3DstsLinkMask = 0xfu,
++    kDwc3DstsLinkDisconnected = 4u,
++    kDwc3DstsLinkRxDet = 5u,
++    kDwc3DstsLinkSsInactive = 6u,
++    kDwc3DstsDevCtrlHlt = 1u << 22,
++    kDwc3DalepenaNonEp0Mask = ~0x3u
++};
++struct QcomDwc3HostTracker {
++    volatile uint32_t session_gen;   /* non-zero; bumped on disconnect, power-off, reset, or role exit */
++    volatile uint32_t latched_gen;   /* matches session_gen once a USB host enumerated in this session */
++    volatile uint32_t device_role;   /* 1 while DWC3 core is in device role */
++    volatile uint32_t powered_on;    /* 1 while XDCI_POWER_ON is active (0 after XDCI_POWER_OFF/sleep) */
++    volatile uint32_t vbus_off;      /* 1 when VBUS is explicitly 0 (fallback when UCSI is unavailable) */
++    volatile uint32_t ucsi_gen;      /* last valid UCSI connection_generation observed */
++};
++static inline void qcom_dwc3_host_tracker_init(struct QcomDwc3HostTracker *t) {
++    __atomic_store_n(&t->session_gen, 1u, __ATOMIC_RELAXED);
++    __atomic_store_n(&t->latched_gen, 0u, __ATOMIC_RELAXED);
++    __atomic_store_n(&t->device_role, 0u, __ATOMIC_RELAXED);
++    __atomic_store_n(&t->powered_on, 0u, __ATOMIC_RELAXED);
++    __atomic_store_n(&t->vbus_off, 0u, __ATOMIC_RELAXED);
++    __atomic_store_n(&t->ucsi_gen, 0u, __ATOMIC_RELEASE);
++}
++static inline void qcom_dwc3_host_tracker_invalidate(struct QcomDwc3HostTracker *t) {
++    uint32_t next = __atomic_add_fetch(&t->session_gen, 1u, __ATOMIC_ACQ_REL);
++    if (next == 0u) next = __atomic_add_fetch(&t->session_gen, 1u, __ATOMIC_ACQ_REL);
++    (void)next;
++}
++static inline void qcom_dwc3_host_tracker_set_role(struct QcomDwc3HostTracker *t, bool in_device_role) {
++    if (!in_device_role) {
++        __atomic_store_n(&t->device_role, 0u, __ATOMIC_RELEASE);
++        __atomic_store_n(&t->powered_on, 0u, __ATOMIC_RELEASE);
++        qcom_dwc3_host_tracker_invalidate(t);
++    } else {
++        __atomic_store_n(&t->device_role, 1u, __ATOMIC_RELEASE);
++    }
++}
++static inline void qcom_dwc3_host_tracker_set_power(struct QcomDwc3HostTracker *t, bool on) {
++    if (!on) {
++        __atomic_store_n(&t->powered_on, 0u, __ATOMIC_RELEASE);
++        qcom_dwc3_host_tracker_invalidate(t);
++    } else {
++        __atomic_store_n(&t->powered_on, 1u, __ATOMIC_RELEASE);
++    }
++}
++static inline void qcom_dwc3_host_tracker_controller_reset(struct QcomDwc3HostTracker *t) {
++    qcom_dwc3_host_tracker_invalidate(t);
++}
++static inline void qcom_dwc3_host_tracker_reset_ucsi(struct QcomDwc3HostTracker *t) {
++    __atomic_store_n(&t->ucsi_gen, 0u, __ATOMIC_RELEASE);
++}
++static inline void qcom_dwc3_host_tracker_set_vbus(struct QcomDwc3HostTracker *t, int online,
++                                                   const struct QcomUcsi *u) {
++    const uint32_t off = (online == 0) ? 1u : 0u;
++    __atomic_store_n(&t->vbus_off, off, __ATOMIC_RELEASE);
++    const bool ucsi_ok = (u && u->status_valid && u->state != kUcsiFailed);
++    if (off && !ucsi_ok) qcom_dwc3_host_tracker_invalidate(t);
++}
++static inline void qcom_dwc3_host_tracker_sync_ucsi(struct QcomDwc3HostTracker *t,
++                                                    const struct QcomUcsi *u) {
++    if (!u || !u->status_valid || u->state == kUcsiFailed) {
++        if (__atomic_load_n(&t->vbus_off, __ATOMIC_ACQUIRE)) qcom_dwc3_host_tracker_invalidate(t);
++        return;
++    }
++    const uint32_t gen = u->connection_generation;
++    const uint32_t prev = __atomic_exchange_n(&t->ucsi_gen, gen, __ATOMIC_ACQ_REL);
++    if (prev != 0u && prev != gen) qcom_dwc3_host_tracker_invalidate(t);
++    if (!u->connected || u->partner != kUcsiPartnerDfp) qcom_dwc3_host_tracker_invalidate(t);
++}
++static inline bool qcom_dwc3_regs_disconnected(uint32_t dcfg, uint32_t dctl,
++                                               uint32_t dsts, uint32_t dalepena) {
++    if (dcfg == 0xffffffffu || dctl == 0xffffffffu || dsts == 0xffffffffu || dalepena == 0xffffffffu) return false;
++    if (!(dctl & kDwc3DctlRunStop) || (dctl & kDwc3DctlCsftRst) || (dsts & kDwc3DstsDevCtrlHlt)) return true;
++    const uint32_t speed = dsts & kDwc3DstsSpeedMask;
++    const uint32_t link = (dsts >> kDwc3DstsLinkShift) & kDwc3DstsLinkMask;
++    const bool ss = (speed == kDwc3DstsSpeedSs || speed == kDwc3DstsSpeedSsp);
++    return link == kDwc3DstsLinkDisconnected ||
++           (ss && (link == kDwc3DstsLinkRxDet || link == kDwc3DstsLinkSsInactive));
++}
++static inline bool qcom_dwc3_regs_host_enumerated(uint32_t dcfg, uint32_t dctl,
++                                                  uint32_t dsts, uint32_t dalepena) {
++    if (dcfg == 0xffffffffu || dctl == 0xffffffffu || dsts == 0xffffffffu || dalepena == 0xffffffffu) return false;
++    if (qcom_dwc3_regs_disconnected(dcfg, dctl, dsts, dalepena)) return false;
++    if (((dcfg & kDwc3DcfgDevAddrMask) >> kDwc3DcfgDevAddrShift) != 0u) return true;
++    if ((dalepena & kDwc3DalepenaNonEp0Mask) != 0u) return true;
++    const uint32_t speed = dsts & kDwc3DstsSpeedMask;
++    const uint32_t link = (dsts >> kDwc3DstsLinkShift) & kDwc3DstsLinkMask;
++    if ((speed == kDwc3DstsSpeedSs || speed == kDwc3DstsSpeedSsp) && link <= 3u) return true;
++    return false;
+ }
++static inline bool qcom_dwc3_host_tracker_observe_regs(struct QcomDwc3HostTracker *t,
++                                                       uint32_t dcfg, uint32_t dctl,
++                                                       uint32_t dsts, uint32_t dalepena) {
++    if (!__atomic_load_n(&t->device_role, __ATOMIC_ACQUIRE) ||
++        !__atomic_load_n(&t->powered_on, __ATOMIC_ACQUIRE)) return false;
++    const uint32_t gen = __atomic_load_n(&t->session_gen, __ATOMIC_ACQUIRE);
++    if (gen == 0u) return false;
++    if (qcom_dwc3_regs_disconnected(dcfg, dctl, dsts, dalepena)) {
++        if (__atomic_load_n(&t->latched_gen, __ATOMIC_ACQUIRE) == gen) {
++            qcom_dwc3_host_tracker_invalidate(t);
++        }
++        return false;
++    }
++    if (qcom_dwc3_regs_host_enumerated(dcfg, dctl, dsts, dalepena)) {
++        if (__atomic_load_n(&t->session_gen, __ATOMIC_ACQUIRE) == gen &&
++            __atomic_load_n(&t->device_role, __ATOMIC_ACQUIRE) &&
++            __atomic_load_n(&t->powered_on, __ATOMIC_ACQUIRE)) {
++            __atomic_store_n(&t->latched_gen, gen, __ATOMIC_RELEASE);
++            return __atomic_load_n(&t->session_gen, __ATOMIC_ACQUIRE) == gen;
++        }
++        return false;
++    }
++    return __atomic_load_n(&t->latched_gen, __ATOMIC_ACQUIRE) == gen;
++}
++static inline bool qcom_dwc3_host_tracker_attached(struct QcomDwc3HostTracker *t,
++                                                   const struct QcomUcsi *u,
++                                                   bool have_regs,
++                                                   uint32_t dcfg, uint32_t dctl,
++                                                   uint32_t dsts, uint32_t dalepena) {
++    qcom_dwc3_host_tracker_sync_ucsi(t, u);
++    if (!__atomic_load_n(&t->device_role, __ATOMIC_ACQUIRE) ||
++        !__atomic_load_n(&t->powered_on, __ATOMIC_ACQUIRE)) return false;
++    if (u && u->status_valid && u->state != kUcsiFailed) {
++        if (!u->connected || u->partner != kUcsiPartnerDfp) return false;
++    } else if (__atomic_load_n(&t->vbus_off, __ATOMIC_ACQUIRE)) {
++        return false;
++    }
++    if (have_regs) return qcom_dwc3_host_tracker_observe_regs(t, dcfg, dctl, dsts, dalepena);
++    const uint32_t gen = __atomic_load_n(&t->session_gen, __ATOMIC_ACQUIRE);
++    return gen != 0u && __atomic_load_n(&t->latched_gen, __ATOMIC_ACQUIRE) == gen;
++}
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++bool qcom_dwc3_usb_host_attached(void);
++#ifdef __cplusplus
++}
++#endif
+ #endif

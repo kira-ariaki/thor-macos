@@ -1,0 +1,4 @@
+T19 b1b0dffd9977a595b8573eec391a9f4bb2e4ff9d73e9f4bc343136bf7be5c950 T19/log/untagged-a1f52f3/slots.txt grep -E '^#slot |^\[thermal\] n=|^\[thor fan\] [SR] ' -> 595 lines
+T20 6c279108d632c39fa3f3183fb284f8618ca767607719cc80872d0ece11608395 T20/log/untagged-a49ddd7/slots.txt grep -E '^#slot |^\[thermal\] n=|^\[thor fan\] [SR] ' -> 1189 lines
+T21 51888df9520450f0b7bcf4bad8b44c75e6534aaf69811488cc62377c6482f6ee T21/log/untagged-a2ace87/slots.txt grep -E '^#slot |^\[thermal\] n=|^\[thor fan\] [SR] ' -> 1189 lines
+T22 232b10c003ea1fa49455a7cc10a82ba3c87cd2b8d88265a7ff47e096a42357de T22/log/untagged-a2281d0/slots.txt grep -E '^#slot |^\[thermal\] n=|^\[thor fan\] [SR] ' -> 1189 lines

@@ -1,0 +1,2924 @@
+diff --git a/DarwinBootPkg/DarwinBoot.dsc b/DarwinBootPkg/DarwinBoot.dsc
+index f437c4f..24187ae 100644
+--- a/DarwinBootPkg/DarwinBoot.dsc
++++ b/DarwinBootPkg/DarwinBoot.dsc
+@@ -8,6 +8,7 @@
+   SUPPORTED_ARCHITECTURES = AARCH64
+   BUILD_TARGETS = DEBUG|RELEASE
+   SKUID_IDENTIFIER = DEFAULT
++  DEFINE DB_BOARD = S9U
+ 
+ !include MdePkg/MdeLibs.dsc.inc
+ 
+@@ -25,10 +26,18 @@
+   DebugPrintErrorLevelLib|MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
+   DebugLib|MdePkg/Library/UefiDebugLibStdErr/UefiDebugLibStdErr.inf
+ 
++# thor-c1: board gate. build -D DB_BOARD=THOR compiles out every S9U PMIC/SPMI, SMMU, MDSS, GENI, TLMM and RPMh access
++# (docs/thor-c-loader.md section 2). PP_FLAGS reach Entry.S, CC_FLAGS reach the C file.
++!if $(DB_BOARD) == THOR
++[BuildOptions]
++  *_*_AARCH64_CC_FLAGS = -DDB_BOARD_THOR=1
++  *_*_AARCH64_PP_FLAGS = -DDB_BOARD_THOR=1
++!endif
++
+ [PcdsFixedAtBuild]
+   gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask|0x07
+   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000000
+ 
+ [Components]
+   DarwinBootPkg/Driver/DarwinBoot.inf
+-  Test/Validation.inf
++  # thor-c1: Test/Validation.inf removed; the S9U d2 tree does not ship Test/ (build error 000E at this line otherwise)
+diff --git a/DarwinBootPkg/Driver/BdispBuffer.h b/DarwinBootPkg/Driver/BdispBuffer.h
+new file mode 100644
+index 0000000..35d63d1
+--- /dev/null
++++ b/DarwinBootPkg/Driver/BdispBuffer.h
+@@ -0,0 +1,227 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef DARWINBOOT_BDISP_BUFFER_H
++#define DARWINBOOT_BDISP_BUFFER_H
++
++// A scanout buffer for a board display that XNU does not manage (AYN Thor's bottom panel, round T43).
++//
++// When the device tree carries /chosen/darwinboot-bdisp-buffer, a 16-byte zero record, the loader allocates
++// DARWIN_BDISP_SIZE bytes of free memory below 4 GiB as EfiLoaderData before it chooses the window, and never frees
++// them. Only EfiConventionalMemory is taken: memory of the boot services types may still be a target of firmware DMA
++// after ExitBootServices (MemoryWindow.h), and the splash region behind the GOP framebuffer is such memory. The
++// candidate is the lowest 16 KiB aligned address whose whole range is free memory and touches no range of
++// /chosen/darwinboot-memory-outside-kept, the splash region and the loader's inputs.
++//
++// XNU adopts only free memory outside its window (MemoryWindow.h DarwinOutsideRanges counts EfiConventionalMemory), so
++// loader data outside the window stays out of its page allocator. The record (base, size; 64-bit little-endian) is
++// written from the memory map ExitBootServices accepts, and only when that map shows the whole range as loader data,
++// outside the window and outside every kept range and input; otherwise it stays zero and a kernel driver uses nothing.
++
++#include "MemoryWindow.h"
++
++#define DARWIN_BDISP_SIZE         0x51C000ULL     // 4320-byte rows x 1240 = 0x51BD00, rounded up to 16 KiB
++#define DARWIN_BDISP_PAGES        1308            // DARWIN_BDISP_SIZE / EFI_PAGE_SIZE
++#define DARWIN_BDISP_ALIGN        0x4000ULL
++#define DARWIN_BDISP_LIMIT        0x100000000ULL  // the buffer ends at or below 4 GiB
++#define DARWIN_BDISP_SPLASH_BASE  0xB8000000ULL   // splash_region: the GOP framebuffer and the firmware's BSData behind it
++#define DARWIN_BDISP_SPLASH_SIZE  0x02B00000ULL
++#define DARWIN_BDISP_RECORD_SIZE  16
++#define DARWIN_BDISP_TRIES        64              // allocation attempts before the loader gives up
++
++// Why the record stays zero (bits).
++#define DARWIN_BDISP_WHY_RANGE   0x001   // no base, or a size other than DARWIN_BDISP_SIZE
++#define DARWIN_BDISP_WHY_ALIGN   0x002   // base not 16 KiB aligned
++#define DARWIN_BDISP_WHY_LIMIT   0x004   // the range ends above 4 GiB or wraps
++#define DARWIN_BDISP_WHY_COVER   0x008   // loader data descriptors do not cover the whole range
++#define DARWIN_BDISP_WHY_FREE    0x010   // a free memory descriptor overlaps the range
++#define DARWIN_BDISP_WHY_OTHER   0x020   // a descriptor of another type overlaps the range
++#define DARWIN_BDISP_WHY_WINDOW  0x040   // the range overlaps the window (or there is no window)
++#define DARWIN_BDISP_WHY_KEPT    0x080   // the range overlaps a range of darwinboot-memory-outside-kept
++#define DARWIN_BDISP_WHY_SPLASH  0x100   // the range overlaps the splash region
++#define DARWIN_BDISP_WHY_INPUT   0x200   // the range overlaps one of the loader's inputs
++
++STATIC_ASSERT (DARWIN_BDISP_PAGES * EFI_PAGE_SIZE == DARWIN_BDISP_SIZE, "whole EFI pages");
++STATIC_ASSERT ((DARWIN_BDISP_SIZE & (DARWIN_BDISP_ALIGN - 1)) == 0, "whole 16 KiB pages");
++
++// Whether [ABase, ABase + ASize) and [BBase, BBase + BSize) share a byte. A range that would leave the address
++// space ends at its top; an empty range shares nothing.
++STATIC
++BOOLEAN
++DarwinBdispOverlap (UINT64 ABase, UINT64 ASize, UINT64 BBase, UINT64 BSize)
++{
++  UINT64  AEnd;
++  UINT64  BEnd;
++
++  if ((ASize == 0) || (BSize == 0)) { return FALSE; }
++  AEnd = (ASize > MAX_UINT64 - ABase) ? MAX_UINT64 : ABase + ASize;
++  BEnd = (BSize > MAX_UINT64 - BBase) ? MAX_UINT64 : BBase + BSize;
++  return (ABase < BEnd) && (BBase < AEnd);
++}
++
++// The why bits of the ranges [Base, Base + Size) must avoid: Kept and Inputs are tables of (base, size) pairs as
++// in the device tree (MemoryWindow.h DarwinRangeBase); pairs of size zero are unused.
++STATIC
++UINT32
++DarwinBdispAvoid (UINT64 Base, UINT64 Size, CONST UINT8 *Kept, UINTN KeptCount, CONST UINT8 *Inputs, UINTN InputCount)
++{
++  UINT32  Why;
++  UINTN   Index;
++
++  Why = 0;
++  if (DarwinBdispOverlap (Base, Size, DARWIN_BDISP_SPLASH_BASE, DARWIN_BDISP_SPLASH_SIZE)) { Why |= DARWIN_BDISP_WHY_SPLASH; }
++  for (Index = 0; Index < KeptCount; Index++) {
++    if (DarwinBdispOverlap (Base, Size, DarwinRangeBase (Kept, Index), DarwinRangeSize (Kept, Index))) { Why |= DARWIN_BDISP_WHY_KEPT; }
++  }
++  for (Index = 0; Index < InputCount; Index++) {
++    if (DarwinBdispOverlap (Base, Size, DarwinRangeBase (Inputs, Index), DarwinRangeSize (Inputs, Index))) { Why |= DARWIN_BDISP_WHY_INPUT; }
++  }
++  return Why;
++}
++
++// Whether the buffer fits at Candidate in the map: aligned, below the limit, all free memory, nothing to avoid.
++STATIC
++BOOLEAN
++DarwinBdispFits (CONST VOID *Map, UINTN MapSize, UINTN Stride, UINT64 Candidate, CONST UINT8 *Kept, UINTN KeptCount,
++                 CONST UINT8 *Inputs, UINTN InputCount)
++{
++  if ((Candidate == 0) || (Candidate & (DARWIN_BDISP_ALIGN - 1)) || (Candidate > DARWIN_BDISP_LIMIT) ||
++      (DARWIN_BDISP_SIZE > DARWIN_BDISP_LIMIT - Candidate)) { return FALSE; }
++  if (DarwinRunEnd (Map, MapSize, Stride, TRUE, Candidate, Candidate + DARWIN_BDISP_SIZE) != Candidate + DARWIN_BDISP_SIZE) {
++    return FALSE;
++  }
++  return DarwinBdispAvoid (Candidate, DARWIN_BDISP_SIZE, Kept, KeptCount, Inputs, InputCount) == 0;
++}
++
++// Candidate for one source address: Source or From, whichever is higher, aligned up. 0 when that leaves the space.
++STATIC
++UINT64
++DarwinBdispAlignFrom (UINT64 Source, UINT64 From)
++{
++  if (Source < From) { Source = From; }
++  if (Source > MAX_UINT64 - (DARWIN_BDISP_ALIGN - 1)) { return 0; }
++  return (Source + DARWIN_BDISP_ALIGN - 1) & ~(DARWIN_BDISP_ALIGN - 1);
++}
++
++// The lowest address at or above From where the buffer fits, or 0. The lowest fitting address is the aligned start of
++// a run of free memory (a descriptor's start), the aligned end of a range to avoid, or From itself: one step lower
++// leaves the run, enters that range or drops below From.
++STATIC
++UINT64
++DarwinBdispSelect (CONST VOID *Map, UINTN MapSize, UINTN Stride, UINT64 From, CONST UINT8 *Kept, UINTN KeptCount,
++                   CONST UINT8 *Inputs, UINTN InputCount)
++{
++  UINTN   Offset;
++  UINTN   Index;
++  UINT64  Start;
++  UINT64  End;
++  UINT64  Candidate;
++  UINT64  Best;
++
++  Best = 0;
++  Candidate = DarwinBdispAlignFrom (From, From);
++  if (DarwinBdispFits (Map, MapSize, Stride, Candidate, Kept, KeptCount, Inputs, InputCount)) { Best = Candidate; }
++  for (Offset = 0; Offset + Stride <= MapSize; Offset += Stride) {
++    if (!DarwinDescriptorRange ((CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset), TRUE, &Start, &End)) { continue; }
++    Candidate = DarwinBdispAlignFrom (Start, From);
++    if (((Best == 0) || (Candidate < Best)) &&
++        DarwinBdispFits (Map, MapSize, Stride, Candidate, Kept, KeptCount, Inputs, InputCount)) { Best = Candidate; }
++  }
++  for (Index = 0; Index < KeptCount + InputCount + 1; Index++) {
++    if (Index < KeptCount) {
++      Start = DarwinRangeBase (Kept, Index); End = DarwinRangeSize (Kept, Index);
++    } else if (Index < KeptCount + InputCount) {
++      Start = DarwinRangeBase (Inputs, Index - KeptCount); End = DarwinRangeSize (Inputs, Index - KeptCount);
++    } else {
++      Start = DARWIN_BDISP_SPLASH_BASE; End = DARWIN_BDISP_SPLASH_SIZE;
++    }
++    if ((End == 0) || (End > MAX_UINT64 - Start)) { continue; }
++    Candidate = DarwinBdispAlignFrom (Start + End, From);
++    if (((Best == 0) || (Candidate < Best)) &&
++        DarwinBdispFits (Map, MapSize, Stride, Candidate, Kept, KeptCount, Inputs, InputCount)) { Best = Candidate; }
++  }
++  return Best;
++}
++
++// The why bits of the buffer [Base, Base + Size) in a final memory map, for a window [WinBase, WinBase + WinSize).
++// 0 only when the map describes every byte of the range as EfiLoaderData and nothing else, the range is aligned, ends
++// at or below 4 GiB, lies outside the window and touches no range to avoid.
++STATIC
++UINT32
++DarwinBdispVerify (
++  CONST VOID   *Map,
++  UINTN        MapSize,
++  UINTN        Stride,
++  UINT64       Base,
++  UINT64       Size,
++  UINT64       WinBase,
++  UINT64       WinSize,
++  CONST UINT8  *Kept,
++  UINTN        KeptCount,
++  CONST UINT8  *Inputs,
++  UINTN        InputCount
++  )
++{
++  CONST EFI_MEMORY_DESCRIPTOR  *Descriptor;
++  UINTN                        Offset;
++  UINT64                       End;
++  UINT64                       Bytes;
++  UINT64                       Cursor;
++  UINT64                       Next;
++  UINT32                       Why;
++
++  Why = 0;
++  if ((Base == 0) || (Size != DARWIN_BDISP_SIZE)) { Why |= DARWIN_BDISP_WHY_RANGE; }
++  if (Base & (DARWIN_BDISP_ALIGN - 1)) { Why |= DARWIN_BDISP_WHY_ALIGN; }
++  if ((Size == 0) || (Base > DARWIN_BDISP_LIMIT) || (Size > DARWIN_BDISP_LIMIT - Base)) { return Why | DARWIN_BDISP_WHY_LIMIT; }
++  // Every byte in a loader data descriptor.
++  for (Cursor = Base; Cursor < Base + Size; Cursor = Next) {
++    Next = Cursor;
++    for (Offset = 0; Offset + Stride <= MapSize; Offset += Stride) {
++      Descriptor = (CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset);
++      if ((Descriptor->Type != EfiLoaderData) || (Descriptor->NumberOfPages == 0) ||
++          (Descriptor->NumberOfPages > (MAX_UINT64 - Descriptor->PhysicalStart) / EFI_PAGE_SIZE)) { continue; }
++      End = Descriptor->PhysicalStart + Descriptor->NumberOfPages * EFI_PAGE_SIZE;
++      if ((Descriptor->PhysicalStart <= Cursor) && (Cursor < End) && (End > Next)) { Next = End; }
++    }
++    if (Next == Cursor) { Why |= DARWIN_BDISP_WHY_COVER; break; }
++  }
++  // No descriptor of another type over any byte of it (a map that lists the loader data next to the free memory it
++  // came from, instead of splitting that descriptor, still gives the range to XNU).
++  for (Offset = 0; Offset + Stride <= MapSize; Offset += Stride) {
++    Descriptor = (CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset);
++    if ((Descriptor->NumberOfPages == 0) || (Descriptor->Type == EfiLoaderData)) { continue; }
++    Bytes = (Descriptor->NumberOfPages > (MAX_UINT64 - Descriptor->PhysicalStart) / EFI_PAGE_SIZE) ?
++            MAX_UINT64 - Descriptor->PhysicalStart : Descriptor->NumberOfPages * EFI_PAGE_SIZE;
++    if (!DarwinBdispOverlap (Base, Size, Descriptor->PhysicalStart, Bytes)) { continue; }
++    Why |= (Descriptor->Type == EfiConventionalMemory) ? DARWIN_BDISP_WHY_FREE : DARWIN_BDISP_WHY_OTHER;
++  }
++  if ((WinSize == 0) || DarwinBdispOverlap (Base, Size, WinBase, WinSize)) { Why |= DARWIN_BDISP_WHY_WINDOW; }
++  return Why | DarwinBdispAvoid (Base, Size, Kept, KeptCount, Inputs, InputCount);
++}
++
++// One attempt of the final map: the record is zeroed first, then written only when the map verifies the buffer.
++// Returns the why bits (0: written).
++STATIC
++UINT32
++DarwinBdispRecord (
++  UINT8        *Record,
++  CONST VOID   *Map,
++  UINTN        MapSize,
++  UINTN        Stride,
++  UINT64       Base,
++  UINT64       WinBase,
++  UINT64       WinSize,
++  CONST UINT8  *Kept,
++  UINTN        KeptCount,
++  CONST UINT8  *Inputs,
++  UINTN        InputCount
++  )
++{
++  UINT32  Why;
++
++  DarwinRangeSet (Record, 0, 0, 0);
++  Why = DarwinBdispVerify (Map, MapSize, Stride, Base, DARWIN_BDISP_SIZE, WinBase, WinSize, Kept, KeptCount, Inputs, InputCount);
++  if (Why == 0) { DarwinRangeSet (Record, 0, Base, DARWIN_BDISP_SIZE); }
++  return Why;
++}
++
++#endif
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.c b/DarwinBootPkg/Driver/DarwinBoot.c
+index f0f7650..ddddacb 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -15,11 +15,16 @@
+ #include <Protocol/GraphicsOutput.h>
+ #include <Protocol/SimpleFileSystem.h>
+ #include "BootArgs.h"
++#if defined(DB_BOARD_THOR) && DB_BOARD_THOR
++#include "ThorWd.h"
++#endif
+ #include "BootVideo.h"
+ #include "PackedRamdisk.h"
+ #include "WindowSize.h"
+ #include "MemoryWindow.h"
+ #include "LoaderInputs.h"
++#include "BdispBuffer.h"
++#include "LoaderMemory.h"
+ 
+ #define WINDOW_SIZE  SIZE_256MB
+ #define BLOCK_SIZE   SIZE_2MB
+@@ -59,9 +64,1452 @@ STATIC EFI_HANDLE  mImage;
+ UINT64 EFIAPI DarwinCurrentEl (VOID);
+ VOID EFIAPI DarwinEnter (UINT64 Args, UINT64 Entry, UINT64 Memory, UINT64 Size, UINT64 VideoBase, UINT64 VideoBytes);
+ VOID EFIAPI DarwinFlush (UINT64 Memory, UINT64 Size);
++VOID EFIAPI DbR1sMark (VOID);   // r1s: Entry.S, marks SDAM 0x7F47 once per boot (mac-gpu/reset1/NOTES.md 8)
++
++#ifndef DB_BOARD_THOR
++#define DB_BOARD_THOR  0
++#endif
++// Thor: watchdog core beats of 8 s before PSCI SYSTEM_RESET (Entry.S reads the same macro). S9U keeps 4095.
++#ifndef DB_WD_BEATS
++#define DB_WD_BEATS  (DB_BOARD_THOR ? 75 : 4095)
++#endif
+ 
+ #define READ_SYSREG(Name)  ({ UINT64 Value_; __asm__ volatile ("mrs %0, " #Name : "=r" (Value_)); Value_; })
+ 
++//
++// S9U db1: closed-loop trace of the hand-off into PMIC SDAM 0x7F00 (same arbiter walk as DxeCore's pt tracer, owner must be 0).
++// Bytes not used by the pt record: +0x87 stage, +0x68 watchdog result bits, +0x6B failing EFI status (low 6 bits | 0x80).
++//   stage 0xD1 Boot entered  D2 kernel read  D3 kernel parsed  D4 tree read  D5 aux files read  D6 window allocated
++//         D7 images copied   D8 memory map   D9 watchdog armed, ExitBootServices next  DA boot services exited, branching
++//         EF boot refused (see +0x6B)
++// Watchdog: Gunyah vendor-hyp SMCCC as Linux gunyah_wdt.c and the sheng kernel's BootReset.c: STATUS, CONTROL(disable),
++// SET_TIME(32768 ms, 32768 ms), CONTROL(enable). If the kernel never pings it, the hypervisor resets the tablet, and the
++// reboot-reason cell written in SEC turns that reset into download mode.
++//
++#define DB_ARB_CORE   ((UINTN)0x0C400000)
++#define DB_ARB_CHNLS  ((UINTN)0x0C500000)
++#define DB_ARB_CNFG   ((UINTN)0x0C42D000)
++#define DB_PERIPH     0x7F
++STATIC UINT32 mDbApid = 0xFFFFFFFF;
++
++STATIC
++VOID
++DbTrace (UINT8 Off, UINT8 Val)
++{
++  volatile UINT32 *P;
++  UINT32 Ver, Count, i, Reg, St, n;
++  UINTN  Chn;
++  UINT64 Daif;
++
++  if (DB_BOARD_THOR) { (VOID)Off; (VOID)Val; return; }
++  if (mDbApid == 0xFFFFFFFF) {
++    mDbApid = 0xFFFE;
++    Ver = *(volatile UINT32 *)DB_ARB_CORE;
++    if (Ver >= 0x70000000 && Ver < 0x80000000) {
++      Count = *(volatile UINT32 *)(DB_ARB_CORE + 0x4) & 0x7FF;
++      for (i = 0; i < Count && (0x2000 + 4 * i) < 0x3000; i++) {
++        Reg = *(volatile UINT32 *)(DB_ARB_CORE + 0x2000 + 4 * i);
++        if ((Reg == 0) || (((Reg >> 8) & 0xFFF) != DB_PERIPH)) { continue; }
++        if ((*(volatile UINT32 *)(DB_ARB_CNFG + 4 * i) & 0x7) == 0) { mDbApid = i; break; }
++      }
++    }
++  }
++  if (mDbApid == 0xFFFE) { return; }
++  // DxeCore's pt tracer writes the same channel from the timer tick: mask IRQ for the whole command sequence.
++  __asm__ volatile ("mrs %0, daif\n msr daifset, #2" : "=r" (Daif) :: "memory");
++  Chn = DB_ARB_CHNLS + 0x1000 * mDbApid;
++  P = (volatile UINT32 *)(Chn + 0x10); *P = Val;
++  __asm__ volatile ("dsb sy" ::: "memory");
++  P = (volatile UINT32 *)(Chn + 0x0); *P = ((UINT32)Off << 4);
++  __asm__ volatile ("dsb sy" ::: "memory");
++  for (n = 0; n < 20000; n++) {
++    St = *(volatile UINT32 *)(Chn + 0x8);
++    if (St & 1) { break; }
++  }
++  __asm__ volatile ("msr daif, %0" :: "r" (Daif) : "memory");
++}
++
++// fb83: SDAM read through the PMIC arbiter observer channel (as DxeCore S9uPtRead). 0x100 = error, 0x200 = timeout.
++STATIC
++UINT32
++DbRead (UINT8 Off)
++{
++  UINTN  Obs;
++  UINT32 St, n;
++  if (DB_BOARD_THOR || (mDbApid == 0xFFFFFFFF) || (mDbApid == 0xFFFE)) { return 0x300; }
++  Obs = (UINTN)0x0C440000 + 0x20 * mDbApid;
++  *(volatile UINT32 *)(Obs + 0x0) = (1U << 27) | ((UINT32)Off << 4);
++  __asm__ volatile ("dsb sy" ::: "memory");
++  for (n = 0; n < 20000; n++) {
++    St = *(volatile UINT32 *)(Obs + 0x8);
++    if (St & 1) { return (St == 1) ? (*(volatile UINT32 *)(Obs + 0x18) & 0xFF) : 0x100; }
++  }
++  return 0x200;
++}
++
++STATIC
++UINT64
++DbHypSmc (UINT64 Fn, UINT64 A1, UINT64 A2)
++{
++  register UINT64 X0 __asm__ ("x0") = Fn;
++  register UINT64 X1 __asm__ ("x1") = A1;
++  register UINT64 X2 __asm__ ("x2") = A2;
++  register UINT64 X3 __asm__ ("x3") = 0;
++
++  __asm__ volatile ("smc #0"
++                    : "+r" (X0), "+r" (X1), "+r" (X2), "+r" (X3)
++                    :
++                    : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "memory");
++  return X0;
++}
++
++VOID EFIAPI DbWdCore (VOID);
++VOID EFIAPI DbWdCoreEnd (VOID);
++
++//
++// S9U db2: a second CPU as the watchdog (the Gunyah one accepts the calls but never resets).
++// SDAM +0x8E = 0x80 | PSCI CPU_ON result low 7 bits (0x80 = success), 0x8F = 0x80 | setup failure code.
++//
++// s9u mac65: cpu6 (an A710, MPIDR 0x600) is the watchdog core, so macOS can have the X3 (cpu7). mac64 used cpu2 (an A510): starting
++// it reset the tablet within seconds, before kernel entry (mac64s). cpu6 runs DxeCore's early watchdog (wd1) during UEFI and calls
++// PSCI CPU_OFF after the cancel below, so CPU_ON first waits until AFFINITY_INFO reads it OFF. If cpu6 still does not start, cpu7
++// takes it as before. SDAM +0x8E bits 5-6: 0 = cpu6 ran it, 1 = cpu7; +0x8F = 0x40 | polls when cpu6 was not yet off.
++#define DB_WD_MPIDR     0x600
++#define DB_WD_FALLBACK  0x700
++#define DB_WD_SECONDS   90
++STATIC
++VOID
++DbStartWatchdogCore (UINT64 FbBase, UINT64 FbBytes, EFI_PHYSICAL_ADDRESS WinBase, UINT64 WinSize)
++{
++  EFI_PHYSICAL_ADDRESS Page;
++  UINTN                CodeSize;
++  UINT64               *Param;
++  UINTN                At;
++  UINTN                Poll;
++  UINT64               Ret;
++
++  CodeSize = (UINTN)DbWdCoreEnd - (UINTN)DbWdCore;
++  if ((CodeSize == 0) || (CodeSize > 0x7F0)) { DbTrace (0x8F, 0x81); return; }
++  // s9u mac20: below the window. AllocateAnyPages is top-down, and a window that reaches the top of DRAM would hold the
++  // page, which the check below then refuses, leaving the round without its reset.
++  Page = (WinBase > EFI_PAGE_SIZE) ? (WinBase - 1) : MAX_ADDRESS;
++  if (gBS->AllocatePages (AllocateMaxAddress, EfiReservedMemoryType, 1, &Page) != EFI_SUCCESS) { DbTrace (0x8F, 0x82); return; }
++  if ((Page < WinBase + WinSize) && (Page + EFI_PAGE_SIZE > WinBase)) { DbTrace (0x8F, 0x83); return; }
++  SetMem ((VOID *)(UINTN)Page, EFI_PAGE_SIZE, 0);
++  CopyMem ((VOID *)(UINTN)Page, (VOID *)(UINTN)DbWdCore, CodeSize);
++  Param = (UINT64 *)(UINTN)(Page + 0x800);
++  Param[0] = 8 * READ_SYSREG (cntfrq_el0);   // db9: 8 s per beat; DB_WD_BEATS beats (Entry.S)
++  Param[1] = (mDbApid < 0xFFFE) ? (DB_ARB_CHNLS + 0x1000 * (UINT64)mDbApid) : 0;
++  Param[2] = FbBase;
++  Param[3] = (FbBytes >> 4) & ~7ULL;
++  for (At = 0; At < EFI_PAGE_SIZE; At += 64) {
++    __asm__ volatile ("dc civac, %0" :: "r" ((UINTN)Page + At) : "memory");
++  }
++  __asm__ volatile ("dsb sy\n ic iallu\n dsb sy\n isb" ::: "memory");
++  for (Poll = 0; (Poll < 100) && (DbHypSmc (0xC4000004, DB_WD_MPIDR, 0) != 1); Poll++) {   // PSCI AFFINITY_INFO: 1 = OFF
++    gBS->Stall (1000);
++  }
++  if (Poll != 0) { DbTrace (0x8F, (UINT8)(0x40 | ((Poll > 0x3F) ? 0x3F : Poll))); }
++  At = 0;
++  Ret = DbHypSmc (0xC4000003, DB_WD_MPIDR, Page);
++  if (Ret != 0) {
++    At = 1;
++    Ret = DbHypSmc (0xC4000003, DB_WD_FALLBACK, Page);
++  }
++  DbTrace (0x8E, (UINT8)(0x80 | ((At & 3) << 5) | (Ret & 0x1F)));
++}
++
++#if DB_BOARD_THOR
++//
++// T60 thor-wd=2: DbWdHbCore instead of DbWdCore, on the same CPU, in the same kind of page. The kernel gets the page and the nonce in
++// thor-wdl. Returns 0 when no core runs.
++//
++VOID EFIAPI DbWdHbCore (VOID);
++VOID EFIAPI DbWdHbCoreEnd (VOID);
++STATIC_ASSERT (THOR_WD_BEATS == DB_WD_BEATS, "thor-wd=2 keeps the 75-beat limit until the first heartbeat");
++STATIC
++EFI_PHYSICAL_ADDRESS
++DbStartHeartbeatCore (EFI_PHYSICAL_ADDRESS WinBase, UINT64 WinSize, UINT32 *Nonce)
++{
++  EFI_PHYSICAL_ADDRESS Page;
++  UINTN                CodeSize;
++  UINTN                At;
++  UINTN                Poll;
++
++  CodeSize = (UINTN)DbWdHbCoreEnd - (UINTN)DbWdHbCore;
++  if ((CodeSize == 0) || (CodeSize > 0x7F0)) { return 0; }
++  Page = (WinBase > EFI_PAGE_SIZE) ? (WinBase - 1) : MAX_ADDRESS;
++  if (gBS->AllocatePages (AllocateMaxAddress, EfiReservedMemoryType, 1, &Page) != EFI_SUCCESS) { return 0; }
++  if ((Page < WinBase + WinSize) && (Page + EFI_PAGE_SIZE > WinBase)) { return 0; }
++  *Nonce = (UINT32)READ_SYSREG (cntpct_el0) | 1;
++  SetMem ((VOID *)(UINTN)Page, EFI_PAGE_SIZE, 0);
++  CopyMem ((VOID *)(UINTN)Page, (VOID *)(UINTN)DbWdHbCore, CodeSize);
++  *(UINT64 *)(UINTN)(Page + 0x800) = 8 * READ_SYSREG (cntfrq_el0);   // 8 s per beat, as DbWdCore
++  *(UINT32 *)(UINTN)(Page + THOR_WD_P_MAGIC) = THOR_WD_MAGIC;
++  *(UINT32 *)(UINTN)(Page + THOR_WD_P_NONCE) = *Nonce;
++  for (At = 0; At < EFI_PAGE_SIZE; At += 64) {
++    __asm__ volatile ("dc civac, %0" :: "r" ((UINTN)Page + At) : "memory");
++  }
++  __asm__ volatile ("dsb sy\n ic iallu\n dsb sy\n isb" ::: "memory");
++  for (Poll = 0; (Poll < 100) && (DbHypSmc (0xC4000004, DB_WD_MPIDR, 0) != 1); Poll++) {   // PSCI AFFINITY_INFO: 1 = OFF
++    gBS->Stall (1000);
++  }
++  if ((DbHypSmc (0xC4000003, DB_WD_MPIDR, Page) != 0) && (DbHypSmc (0xC4000003, DB_WD_FALLBACK, Page) != 0)) { return 0; }
++  return Page;
++}
++#endif
++
++STATIC
++VOID
++__attribute__((unused))
++DbArmWatchdog (VOID)
++{
++  UINT8 Bits = 0x80;
++
++  if ((UINT32)DbHypSmc (0x86000006, 0, 0) != 0) { DbTrace (0x68, Bits); return; }
++  Bits |= 1;
++  (VOID)DbHypSmc (0x86000005, 2, 0);
++  if ((UINT32)DbHypSmc (0x86000008, 0x8000, 0x8000) == 0) { Bits |= 2; }
++  if ((UINT32)DbHypSmc (0x86000005, 3, 0) == 0) { Bits |= 4; }
++  DbTrace (0x68, Bits);
++}
++
++// S9U db12: DDR clock probe through Qualcomm's DDRInfoDxe protocol (rev 0x60000 table, 12 entries, order from its .data
++// at 0x90c8: GetDDRDetails GetDDRFreqTable GetDDRFreq SetDDRFreq GetDDRMaxEnabledFreq SetMaxNominalDDRFreq SetLowestDDRFreq
++// GetDDRMappedRegions GetSHUBFreqTable SetSHUBFreq GetSHUBFreq GetDDRmiscinfoSmemData). Reads the current DDR/SHUB clock,
++// times a 64 MiB pointer chase, asks for the max nominal DDR clock (the call DDRInfoDxe itself makes once /icb/arbiter
++// exists), reads and times again. Result is appended to the kernel command line as s9ddr=... for BootLog to print.
++STATIC EFI_GUID mS9uDdrGuid __attribute__((unused)) = { 0x1A7C0EB8, 0x5646, 0x45F7, { 0xAB, 0x20, 0xEA, 0xE5, 0xDA, 0x46, 0x40, 0xA2 } };
++typedef EFI_STATUS (EFIAPI *S9U_DDR_GET)(VOID *This, UINT32 *Freq);
++typedef EFI_STATUS (EFIAPI *S9U_DDR_SET0)(VOID *This);
++typedef struct { UINT64 Revision; VOID *Fn[12]; } S9U_DDR_PROTOCOL;
++
++STATIC
++UINT64
++S9uChase (UINT64 *Buf, UINT64 Lines)
++{
++  UINT64 x, At, T0, T1;
++  for (x = 0; x < Lines; x++) { Buf[x * 8] = ((x * 2654435761ULL + 12345ULL) & (Lines - 1)) * 8; }
++  At = 0;
++  for (x = 0; x < 1024; x++) { At = Buf[At]; }
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T0) :: "memory");
++  for (x = 0; x < 4096; x++) { At = Buf[At]; }
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T1) :: "memory");
++  Buf[1] = At;
++  return (T1 - T0) * 100000 / 192 / 4096;   // ns * 10 at 19.2 MHz
++}
++
++STATIC UINT64 __attribute__((unused))
++S9uAlu (VOID)
++{
++  UINT64 n = 20000000, T0, T1;
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T0) :: "memory");
++  __asm__ volatile ("1: subs %0, %0, #1\n b.ne 1b" : "+r" (n) :: "cc");
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T1) :: "memory");
++  return 20000000ULL * 192 / ((T1 - T0) * 10);   // loop iterations per us ~= MHz at 1 iteration per cycle
++}
++
++#define S9U_R32(a)     (*(volatile UINT32 *)(UINTN)(a))
++#define S9U_W32(a, v)  do { *(volatile UINT32 *)(UINTN)(a) = (v); __asm__ volatile ("dsb sy" ::: "memory"); } while (0)
++
++STATIC UINT32 __attribute__((unused))
++S9uLutMax (UINTN Base)
++{
++  UINT32 i, Prev = 0xFFFFFFFF, Row;
++  for (i = 0; i < 40; i++) {
++    Row = S9U_R32 (Base + 0x100 + 4 * i);
++    if (Row == Prev || Row == 0) { break; }
++    Prev = Row;
++  }
++  return (i == 0) ? 0 : i - 1;
++}
++
++// db15: page-local chase. Same buffer, same number of DRAM misses, but 64 consecutive steps stay inside one 4 KiB
++// page (page order hashed, line order shuffled), so TLB misses / table walks drop 64x versus the random chase.
++STATIC UINT64 __attribute__((unused))
++S9uChasePage (UINT64 *Buf, UINT64 Lines)
++{
++  UINT8  Perm[64];
++  UINT64 Pages = Lines / 64, k, n, Cur, Nxt, At, T0, T1, Seed = 0x9E3779B97F4A7C15ULL;
++  UINTN  i, r;
++  UINT8  t;
++  for (i = 0; i < 64; i++) { Perm[i] = (UINT8)i; }
++  for (i = 63; i > 0; i--) { Seed = Seed * 6364136223846793005ULL + 1442695040888963407ULL; r = (UINTN)((Seed >> 33) % (i + 1)); t = Perm[i]; Perm[i] = Perm[r]; Perm[r] = t; }
++  n = Lines;
++  Cur = (((0 * 2654435761ULL + 12345ULL) & (Pages - 1)) * 64) + Perm[0];
++  for (k = 0; k < n; k++) {
++    UINT64 k1 = (k + 1) % n;
++    Nxt = (((k1 / 64) * 2654435761ULL + 12345ULL) & (Pages - 1)) * 64 + Perm[k1 % 64];
++    Buf[Cur * 8] = Nxt * 8;
++    Cur = Nxt;
++  }
++  At = (((0 * 2654435761ULL + 12345ULL) & (Pages - 1)) * 64 + Perm[0]) * 8;
++  for (k = 0; k < 1024; k++) { At = Buf[At]; }
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T0) :: "memory");
++  for (k = 0; k < 4096; k++) { At = Buf[At]; }
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T1) :: "memory");
++  Buf[1] = At;
++  return (T1 - T0) * 100000 / 192 / 4096;
++}
++
++typedef struct { CHAR8 Name[8]; UINT32 Ns; UINT32 Seq; } S9U_MEM_ENT;
++typedef struct { UINT32 Magic; UINT32 Count; S9U_MEM_ENT E[200]; UINT64 WdPage; UINT64 WdInfo; UINT32 Pd[8]; UINT32 Rd[448]; } S9U_MEM_TAB;   // wd1
++STATIC EFI_GUID mS9uMemGuid = { 0x5339554D, 0x454D, 0x4442, { 0x31, 0x36, 0x53, 0x39, 0x55, 0x4D, 0x45, 0x4D } };
++
++
++// db18: active-mode RPMh BCM vote from the apps RSC (drv-2 @ 0x17A20000, v3 layout, TCS0 @ +0xD00).
++// Same commands Linux sends on this device (ftrace rpmh_send_msg): MC0/SH0 max, SH1 enable, ACV 0x8.
++STATIC UINT32 S9uR32 (UINTN A) { return *(volatile UINT32 *)A; }
++STATIC VOID   S9uW32 (UINTN A, UINT32 V) { *(volatile UINT32 *)A = V; }
++
++STATIC
++UINT32
++S9uBcmVote (UINT32 *CstOut, UINT32 *PollsOut)
++{
++  CONST UINTN   Rsc = 0x17A20000;
++  CONST UINTN   Tb = Rsc + 0xD00;
++  CONST UINT32  Addr[6] = { 0x50000, 0x50004, 0x50008, 0x50068, 0x50030, 0x50034 };   // MC0, SH0, SH1, ACV, MM0, MM1 (db20: + mnoc hf/sf for display)
++  CONST UINT32  Big = (1U << 30) | (1U << 29) | (0x3FFFU << 14) | 0x3FFFU;
++  CONST UINT32  Data[6] = { Big, Big, (1U << 30) | (1U << 29) | (1U << 14) | 1U, (1U << 30) | (1U << 29) | (0xAU << 14) | 0xAU, Big, Big };   // db19: ACV 0x8|0x2 (ddr_perf_mode)
++  CONST UINT32  Msg = 8U | (1U << 16) | (1U << 8);
++  UINT32        c, Ctl, Polls = 0, Cst = 0;
++
++  if (((S9uR32 (Rsc) >> 16) & 0xFF) != 3) { return 2; }
++  if (S9uR32 (Tb + 0x28) == 0) { return 3; }                    // TCS0 busy -> leave it alone
++  for (c = 0; c < 6; c++) {
++    S9uW32 (Tb + 0x34 + 24 * c, Msg);
++    S9uW32 (Tb + 0x38 + 24 * c, Addr[c]);
++    S9uW32 (Tb + 0x3C + 24 * c, Data[c]);
++  }
++  S9uW32 (Tb + 0x20, 0x3F);
++  S9uW32 (Tb + 0x2C, 0x3F);
++  Ctl = S9uR32 (Tb + 0x24) & ~((1U << 24) | (1U << 16));
++  S9uW32 (Tb + 0x24, Ctl);
++  Ctl |= (1U << 16);
++  S9uW32 (Tb + 0x24, Ctl);
++  Ctl |= (1U << 24);
++  __asm__ volatile ("dsb sy" ::: "memory");
++  S9uW32 (Tb + 0x24, Ctl);
++  gBS->Stall (5);
++  while ((S9uR32 (Tb + 0x28) == 0) && (Polls < 20000)) { gBS->Stall (5); Polls++; }
++  for (c = 0; c < 4; c++) { Cst |= (S9uR32 (Tb + 0x40 + 24 * c) & 0xFF) << (8 * c); }
++  S9uW32 (Tb + 0x08, 0x1);                                      // IRQ_CLEAR tcs0
++  S9uW32 (Tb + 0x2C, 0);
++  S9uW32 (Tb + 0x20, 0);
++  S9uW32 (Tb + 0x24, S9uR32 (Tb + 0x24) & ~((1U << 24) | (1U << 16)));
++  *CstOut = Cst;
++  *PollsOut = Polls;
++  return (Polls < 20000) ? 1 : 4;
++}
++
++
++// db19 read-only: apps RSC TCS t (0..6) enable mask and up to Max enabled cmds "addr:data" (addr low 16 bits).
++STATIC
++VOID
++S9uTcsDump (CHAR8 *Out, UINTN Cap, UINT32 t, UINT32 Max)
++{
++  CONST UINTN  Tb = 0x17A20000 + 0xD00 + 672 * t;
++  UINT32       En = S9uR32 (Tb + 0x2C), c, n = 0;
++  CHAR8        Tmp[32];
++
++  AsciiSPrint (Tmp, sizeof (Tmp), ".T%u:%x", t, En);
++  AsciiStrCatS (Out, Cap, Tmp);
++  for (c = 0; c < 16 && n < Max; c++) {
++    if ((En & (1U << c)) == 0) { continue; }
++    AsciiSPrint (Tmp, sizeof (Tmp), ",%x=%x", S9uR32 (Tb + 0x38 + 24 * c) & 0xFFFF, S9uR32 (Tb + 0x3C + 24 * c));
++    AsciiStrCatS (Out, Cap, Tmp);
++    n++;
++  }
++}
++
++
++// db21: returns permille stolen | min(gaps,4095)<<10 | min(maxgap_us,1023)<<22
++STATIC
++UINT32
++__attribute__((unused))
++S9uStealProbe (VOID)
++{
++  UINT64  Daif, T0, Tp, Tn, End, d, Stolen = 0, Gaps = 0, Max = 0;
++
++  __asm__ volatile ("mrs %0, daif" : "=r" (Daif));
++  __asm__ volatile ("msr daifset, #3" ::: "memory");
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T0) :: "memory");
++  Tp  = T0;
++  End = T0 + 192000;   // 10 ms
++  for (;;) {
++    __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (Tn) :: "memory");
++    d = Tn - Tp;
++    if (d > 20) { Stolen += d; Gaps++; if (d > Max) { Max = d; } }
++    Tp = Tn;
++    if (Tn >= End) { break; }
++  }
++  __asm__ volatile ("msr daif, %0" :: "r" (Daif) : "memory");
++  Max = Max * 10 / 192;   // us
++  return (UINT32)(Stolen * 1000 / (Tn - T0)) | ((UINT32)(Gaps > 4095 ? 4095 : Gaps) << 10) | ((UINT32)(Max > 1023 ? 1023 : Max) << 22);
++}
++
++STATIC CHAR8  mS9uDispTxt[96];
++
++// db49: switch off disp_cc_mdss_rscc_ahb_clk right before the hand-off (the Mu ClockDxe patch leaves it on;
++// db47/48 showed that clock alone decides fast/slow DRAM). Minimal local view of QcomPkg's EFI_CLOCK_PROTOCOL.
++typedef struct {
++  UINT64      Version;
++  EFI_STATUS  (EFIAPI *GetClockID)(VOID *This, CONST CHAR8 *Name, UINTN *Id);
++  EFI_STATUS  (EFIAPI *EnableClock)(VOID *This, UINTN Id);
++  EFI_STATUS  (EFIAPI *DisableClock)(VOID *This, UINTN Id);
++  EFI_STATUS  (EFIAPI *IsClockEnabled)(VOID *This, UINTN Id, BOOLEAN *On);
++  EFI_STATUS  (EFIAPI *IsClockOn)(VOID *This, UINTN Id, BOOLEAN *On);
++} S9U_CLOCK_PROTO;
++STATIC EFI_GUID mS9uClockGuid = { 0x241AFAE6, 0x885F, 0x4F6C, { 0xA7, 0xEA, 0xC2, 0x8E, 0xAB, 0x79, 0xC3, 0xE5 } };
++STATIC CHAR8  mS9uRsccTxt[64];
++
++// fb77 (read-only): PMIC VREG status of the GT9916 rails through PmicDxe (gQcomPmicVregProtocolGuid rev 0x10005, 7 members;
++// layout from edk2-msm EFIPmicVreg.h, checked against the Kailua binary in hw/touch/uefi-protocols.md 3.2). Only GetStatus and
++// GetLevel are called: no Control/SetLevel. PMIC index 1 = PM8550 "B"; EFI_PM_LDO_14 = 13 (avdd 3.2 V), EFI_PM_LDO_12 = 11 (vddio).
++typedef struct {
++  UINT32   PullDown, SwMode, PinCtrled, SwEnable;
++  BOOLEAN  VregOk;
++} S9U_VREG_STATUS;
++typedef struct {
++  UINT64      Revision;
++  EFI_STATUS  (EFIAPI *VregControl)(UINT32 Pmic, UINT32 Vreg, BOOLEAN Enable);
++  EFI_STATUS  (EFIAPI *VregSetLevel)(UINT32 Pmic, UINT32 Vreg, UINT32 Mv);
++  EFI_STATUS  (EFIAPI *VregGetLevel)(UINT32 Pmic, UINT32 Vreg, UINT32 *Mv);
++  EFI_STATUS  (EFIAPI *VregSetPwrMode)(UINT32 Pmic, UINT32 Vreg, UINT32 Mode);
++  EFI_STATUS  (EFIAPI *VregMultiphaseCtrl)(UINT32 Pmic, UINT32 Vreg, UINT32 Phases);
++  EFI_STATUS  (EFIAPI *VregGetStatus)(UINT32 Pmic, UINT32 Vreg, S9U_VREG_STATUS *St);
++} S9U_VREG_PROTO;
++STATIC EFI_GUID mS9uVregGuid = { 0x22d38d3d, 0xe8b6, 0x4f8f, { 0x9c, 0x26, 0xbc, 0xeb, 0x07, 0xd6, 0xcb, 0x68 } };
++
++// Output ".VR<rev>/<l14>/<l12>", each rail "<stRc>,<getRc>,<SwEnable><VregOk><PinCtrled><SwMode>,<mV>". 0xEEEE = no protocol.
++STATIC __attribute__((unused))
++VOID
++S9uVregProbe (CHAR8 *CommandLine, UINTN Cap)
++{
++  STATIC CONST UINT32  Rail[2] = { 13, 11 };
++  S9U_VREG_PROTO   *Vr = NULL;
++  S9U_VREG_STATUS  St;
++  UINT32           Mv, k;
++  EFI_STATUS       Rs, Rg;
++  CHAR8            Out[120], One[40];
++
++  if (EFI_ERROR (gBS->LocateProtocol (&mS9uVregGuid, NULL, (VOID **)&Vr)) || (Vr == NULL)) {
++    AsciiSPrint (Out, sizeof (Out), ".VREEEE");
++  } else {
++    AsciiSPrint (Out, sizeof (Out), ".VR%lx", Vr->Revision);
++    for (k = 0; k < 2; k++) {
++      SetMem (&St, sizeof (St), 0x5A); Mv = 0xFFFF;
++      Rs = (Vr->Revision == 0x10005) ? Vr->VregGetStatus (1, Rail[k], &St) : EFI_UNSUPPORTED;
++      Rg = (Vr->Revision == 0x10005) ? Vr->VregGetLevel (1, Rail[k], &Mv) : EFI_UNSUPPORTED;
++      AsciiSPrint (One, sizeof (One), "/%x,%x,%x%x%x%x,%u", (UINT32)(Rs & 0xFF), (UINT32)(Rg & 0xFF),
++                   St.SwEnable & 0xF, (UINT32)St.VregOk & 0xF, St.PinCtrled & 0xF, St.SwMode & 0xF, Mv);
++      AsciiStrCatS (Out, sizeof (Out), One);
++    }
++  }
++  if (AsciiStrLen (CommandLine) + AsciiStrLen (Out) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Out); } else { AsciiStrCatS (CommandLine, Cap, ".VRX"); }
++}
++
++// fb78 (WRITES, user-approved 2026-11-09 "ok"): GT9916 power-on through vendor protocols only, mirroring Linux
++// goodix_berlin_power_on: reset low -> vddio (L12B) on, 3 ms -> avdd (L14B) on, 15 ms -> SDA/SCL to qup1_se4 -> reset high ->
++// sample INT (gpio25). Linux on this board shows a live chip as gpio24 out high, gpio25 in HIGH with pull-down (the chip drives
++// it), 44/45 func1 pull-up. So INT reading 1 against our pull-down = the chip is powered and out of reset. No voltage change
++// (rails already programmed 3.2/1.8 V, fb77), no disable calls, I2C SE untouched. TLMM protocol rev 1 / 5 members
++// (edk2-msm EFITlmm.h), config word EFI_GPIO_CFG(gpio,func,dir,pull,drive).
++typedef struct {
++  UINT64      Revision;
++  EFI_STATUS  (EFIAPI *ConfigGpio)(UINT32 Config, UINT32 Enable);
++  EFI_STATUS  (EFIAPI *ConfigGpioGroup)(UINT32 Enable, UINT32 *Group, UINT32 Size);
++  EFI_STATUS  (EFIAPI *GpioIn)(UINT32 Config, UINT32 *Value);
++  EFI_STATUS  (EFIAPI *GpioOut)(UINT32 Config, UINT32 Value);
++  EFI_STATUS  (EFIAPI *SetInactiveConfig)(UINT32 Gpio, UINT32 Config);
++} S9U_TLMM_PROTO;
++STATIC EFI_GUID mS9uTlmmGuid = { 0xad9aec18, 0x7bf0, 0x4809, { 0x9e, 0x96, 0x30, 0x12, 0x30, 0x9f, 0x3d, 0xf7 } };
++#define S9U_GCFG(g, f, d, p, s)  ((((g) & 0x3FF) << 4) | ((f) & 0xF) | (((d) & 1) << 14) | (((p) & 3) << 15) | (((s) & 0xF) << 17) | 0x20000000)
++
++// fb80: rails through RPMh, the owner on SM8550 (Linux qcom-rpmh-regulator: pm8550 "ldo12"/"ldo14" -> cmd-db "ldob12"/"ldob14";
++// apps_rsc qcom,drv-id = 2 = RSC_DRV_HLOS). VRM regs: +0 voltage mV, +4 enable, +8 mode (7 = HPM). Tables: MXF EFIRpmh.h
++// (rev 0x10001, 24 members) and EFICmdDb.h (rev 0x10000), both checked against the Kailua binaries (uefi-protocols.md 4.1/4.2).
++typedef struct {
++  UINT64      Revision;
++  VOID        *RpmhInit, *IsDrvIdValid, *TcsNumCmds, *CreateHandleInternal, *CreateHandleExplicit;
++  EFI_STATUS  (EFIAPI *CreateHandle)(UINT32 Drv, CONST CHAR8 *Name, VOID **Handle);
++  VOID        *InvalidateExplicit, *RegisterCb, *DeleteHandle, *FindResourceCommand, *ChurnAll, *ChurnSingle, *FinishAmc,
++              *FinishSleepWakeAmc, *IssueCommandSet, *InvalidateSleep, *InvalidateWake, *IssueReadCommand;
++  EFI_STATUS  (EFIAPI *IssueCommand)(VOID *Handle, UINT32 Set, BOOLEAN Completion, UINT32 Addr, UINT32 Data, UINT32 *ReqId);
++  VOID        *EnterSleep, *ExitSleep, *DeInit;
++  EFI_STATUS  (EFIAPI *BarrierAll)(VOID *Handle, UINT32 ReqId);
++  VOID        *BarrierSingle;
++} S9U_RPMH_PROTO;
++typedef struct S9U_CMDDB_PROTO {
++  UINT64      Revision;
++  VOID        *Query;
++  EFI_STATUS  (EFIAPI *QueryAddr)(struct S9U_CMDDB_PROTO *This, CONST CHAR8 *ResId, UINT32 *Addr);
++} S9U_CMDDB_PROTO;
++STATIC EFI_GUID mS9uRpmhGuid  = { 0xe1d0b573, 0xf29f, 0x495d, { 0x93, 0x52, 0xca, 0x0d, 0xd4, 0x2a, 0x0a, 0x74 } };
++STATIC EFI_GUID mS9uCmdDbGuid = { 0x1c34f691, 0xd33d, 0x4e14, { 0xb8, 0xf8, 0x32, 0xc6, 0xc0, 0x29, 0xe9, 0x5b } };
++
++// Returns bit0 cmd-db lookup failed, bit1 a command failed, bit2 barrier failed; *Addr = VRM base (0 if not found).
++STATIC
++UINT32
++S9uRpmhLdoOn (S9U_RPMH_PROTO *Rp, VOID *H, S9U_CMDDB_PROTO *Cd, CONST CHAR8 *Res, UINT32 Mv, UINT32 *Addr, UINT8 Crumb)
++{
++  UINT32  A = 0, Id = 0, Rc = 0;
++  *Addr = 0;
++  if (EFI_ERROR (Cd->QueryAddr (Cd, Res, &A)) || (A == 0)) { return 1; }
++  *Addr = A;
++  DbTrace (0x87, Crumb);
++  if (EFI_ERROR (Rp->IssueCommand (H, 0, TRUE, A + 0x0, Mv, &Id))) { Rc |= 2; }
++  if (EFI_ERROR (Rp->IssueCommand (H, 0, TRUE, A + 0x8, 7, &Id)))  { Rc |= 2; }
++  if (EFI_ERROR (Rp->IssueCommand (H, 0, TRUE, A + 0x4, 1, &Id)))  { Rc |= 2; }
++  DbTrace (0x87, (UINT8)(Crumb + 1));
++  if (EFI_ERROR (Rp->BarrierAll (H, Id))) { Rc |= 4; }
++  DbTrace (0x87, (UINT8)(Crumb + 2));
++  return Rc;
++}
++
++STATIC
++UINT32
++S9uVregBits (VOID *VrP, UINT32 Rail)
++{
++  struct { UINT64 Revision; VOID *f[5]; EFI_STATUS (EFIAPI *VregGetStatus)(UINT32, UINT32, VOID *); } *Vr = VrP;
++  struct { UINT32 PullDown, SwMode, PinCtrled, SwEnable; BOOLEAN VregOk; } St;
++  SetMem (&St, sizeof (St), 0x5A);
++  if (EFI_ERROR (Vr->VregGetStatus (1, Rail, &St))) { return 0xEE; }
++  return ((St.SwEnable & 0xF) << 4) | ((UINT32)St.VregOk & 0xF);
++}
++
++// Output ".TP<rc>/<l12,l14 before>/<l12,l14 after>/<int samples>/<io24,25,44,45>". rc bit: 0 tlmm, 1 vreg, 2 rst-low,
++// 3 vddio-en, 4 avdd-en, 5 sda, 6 scl, 7 int-cfg, 8 rst-high (bit set = that call failed). int samples: 7 bits, bit n =
++// gpio25 at t = 0 (after power, before reset release), then 1, 5, 20, 100, 200, 400 ms after release.
++STATIC
++VOID
++S9uTouchPower (CHAR8 *CommandLine, UINTN Cap)
++{
++  STATIC CONST UINT32  Dly[6] = { 1000, 4000, 15000, 80000, 100000, 200000 };
++  S9U_TLMM_PROTO  *Tl = NULL;
++  S9U_VREG_PROTO  *Vr = NULL;
++  UINT32          Rc = 0, B12 = 0, B14 = 0, A12 = 0, A14 = 0, Int = 0, v, k, Io = 0, R12 = 0, R14 = 0, Ad12 = 0, Ad14 = 0;
++  S9U_RPMH_PROTO  *Rp = NULL;
++  S9U_CMDDB_PROTO *Cd = NULL;
++  VOID            *Rh = NULL;
++  UINT32          Rst = S9U_GCFG (24, 0, 1, 0, 0), Irq = S9U_GCFG (25, 0, 0, 1, 0);
++  CHAR8           Out[96];
++
++  if (EFI_ERROR (gBS->LocateProtocol (&mS9uTlmmGuid, NULL, (VOID **)&Tl)) || (Tl == NULL) || (Tl->Revision != 1)) { Rc |= 1; }
++  if (EFI_ERROR (gBS->LocateProtocol (&mS9uVregGuid, NULL, (VOID **)&Vr)) || (Vr == NULL) || (Vr->Revision != 0x10005)) { Rc |= 2; }
++  if (Rc == 0) {
++    // fb79: fb78 hung between stage D7 and D8 (SDAM), i.e. inside this function; fb77 ran the probes before it fine.
++    // Breadcrumb every step into SDAM +0x87 (0xB1..0xBA) and skip VregControl: L12B is the DSI vddio and the panel is lit,
++    // yet fb77 GetStatus read it SwEnable=0/VregOk=0 -> GetStatus does not see RPMh votes, and a direct SPMI EN_CTL write
++    // to an RPMh-owned LDO is the prime suspect. Without it: if INT goes high after reset release, avdd is already on.
++    DbTrace (0x87, 0xB1);
++    B12 = S9uVregBits (Vr, 11); B14 = S9uVregBits (Vr, 13);
++    DbTrace (0x87, 0xB2);
++    if (EFI_ERROR (Tl->ConfigGpio (Rst, 1))) { Rc |= 4; }
++    DbTrace (0x87, 0xB3);
++    if (!(Rc & 4) && EFI_ERROR (Tl->GpioOut (Rst, 0))) { Rc |= 4; }
++    DbTrace (0x87, 0xB4);
++    // fb80: fb79 ran clean (TP0) but INT stayed low for 400 ms after reset release with SDA/SCL reading 0 against pull-ups
++    // (Linux: INT high, 44/45 high) -> the chip is unpowered. Vote vddio then avdd on through RPMh, as Linux does.
++    if (EFI_ERROR (gBS->LocateProtocol (&mS9uRpmhGuid, NULL, (VOID **)&Rp)) || (Rp == NULL) || (Rp->Revision != 0x10001)) { Rc |= 0x200; }
++    if (EFI_ERROR (gBS->LocateProtocol (&mS9uCmdDbGuid, NULL, (VOID **)&Cd)) || (Cd == NULL) || (Cd->Revision != 0x10000)) { Rc |= 0x400; }
++    DbTrace (0x87, 0xC0);
++    if (!(Rc & 0x600) && EFI_ERROR (Rp->CreateHandle (2, "gt9916", &Rh))) { Rc |= 0x800; }
++    DbTrace (0x87, 0xC1);
++    if (!(Rc & 0xE00) && (Rh != NULL)) {
++      R12 = S9uRpmhLdoOn (Rp, Rh, Cd, "ldob12", 1800, &Ad12, 0xC2);
++      gBS->Stall (3000);
++      R14 = S9uRpmhLdoOn (Rp, Rh, Cd, "ldob14", 3200, &Ad14, 0xC5);
++    }
++    gBS->Stall (18000);
++    A12 = S9uVregBits (Vr, 11); A14 = S9uVregBits (Vr, 13);
++    DbTrace (0x87, 0xB5);
++    if (EFI_ERROR (Tl->ConfigGpio (S9U_GCFG (44, 1, 0, 3, 0), 1))) { Rc |= 0x20; }
++    if (EFI_ERROR (Tl->ConfigGpio (S9U_GCFG (45, 1, 0, 3, 0), 1))) { Rc |= 0x40; }
++    DbTrace (0x87, 0xB6);
++    if (EFI_ERROR (Tl->ConfigGpio (Irq, 1))) { Rc |= 0x80; }
++    DbTrace (0x87, 0xB7);
++    gBS->Stall (1000);
++    Int |= (S9uR32 (0x0F100000UL + 0x1000UL * 25 + 4) & 1);
++    if ((Rc & 4) || EFI_ERROR (Tl->GpioOut (Rst, 1))) { Rc |= 0x100; }
++    DbTrace (0x87, 0xB8);
++    for (k = 0; k < 6; k++) {
++      gBS->Stall (Dly[k]);
++      v = S9uR32 (0x0F100000UL + 0x1000UL * 25 + 4) & 1;
++      Int |= v << (k + 1);
++    }
++    DbTrace (0x87, 0xB9);
++  }
++  Io = (S9uR32 (0x0F118004UL) & 1) | ((S9uR32 (0x0F119004UL) & 1) << 1) | ((S9uR32 (0x0F12C004UL) & 1) << 2) | ((S9uR32 (0x0F12D004UL) & 1) << 3);
++  // fb86: shortened (fb80-fb85 full field identical every run); s9ddr is near its length cap with the IC info/event dump.
++  AsciiSPrint (Out, sizeof (Out), ".TP%x/%x,%x/%x/%x", Rc, A12, A14, Int, Io);
++  (VOID)B12; (VOID)B14; (VOID)R12; (VOID)R14; (VOID)Ad12; (VOID)Ad14;
++  if (AsciiStrLen (CommandLine) + AsciiStrLen (Out) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Out); } else { AsciiStrCatS (CommandLine, Cap, ".TPX"); }
++}
++
++// fb81: first I2C transaction to the GT9916 (0x5d) over SE 0xa90000 in SE DMA mode (fb76: FIFO_IF_DISABLE=1, so FIFO is
++// unusable). NB fb83: Linux geni_i2c with FIFO_IF_DISABLE uses *GPI* DMA (gpi_mode, i2c-qcom-geni.c:1128), not SE DMA;
++// SE DMA here is an experiment whose first real run (fb82) reset the SoC on every boot. Register offsets and sequence from Linux qcom-geni-se.c /
++// geni-se.h / i2c-qcom-geni.c (io_init, io_set_mode, config_packing 8bpw x4 msb, select_dma_mode, tx/rx_init_dma, irq bits).
++// Transfer = Berlin regmap_raw_read(0x10014, 28): write 4-byte big-endian register address with STOP_STRETCH, then read 28
++// bytes (struct goodix_berlin_fw_version, last 2 = le16 byte-sum checksum). Polled; no GIC interrupt is enabled.
++// Bus 400 kHz from the 19.2 MHz table {div 2, high 5, low 11, cycle 22} (DTS clock-frequency 0x61a80).
++#define S9U_SE  0x00A90000UL
++// mac65t: 0x86 (was 0x85). mac64 round 1 left +0x41=EE with tag 0x85 (touch step died at E4), so every boot skipped the touch
++// step; a new tag runs it again once and writes its own marker.
++#define S9U_I2C_TAG  0x86
++STATIC VOID S9uCacheFlush (UINTN A, UINTN N)
++{
++  UINTN E = A + N;
++  for (A &= ~(UINTN)63; A < E; A += 64) { __asm__ volatile ("dc civac, %0" :: "r" (A) : "memory"); }
++  __asm__ volatile ("dsb sy" ::: "memory");
++}
++// Returns 0 ok; 1 timeout; 2 NACK/failure (m_stat); 4 DMA AHB error. *St = m_stat | dma_stat << 16 at exit.
++// fb83: sticky I2C stage at SDAM +0x41 (survives reboots: DxeCore's per-boot wipe covers 0x5C-0xBF only), +0x42 = 0x83 marks
++// "this image attempted I2C", +0x43 = stage found at entry when a previous attempt died mid-transfer (then I2C is skipped).
++#define S9uStk(V)  DbTrace (0x41, (UINT8)(V))
++STATIC
++UINT32
++S9uGeniXfer (BOOLEAN Rd, UINT64 Buf, UINT32 Len, BOOLEAN Stretch, UINT32 *St, UINT32 *GpLen)
++{
++  UINT32  M = 0, Dm = 0, i, Rc = 1;
++  UINTN   DOff = Rd ? 0xD00 : 0xC00;
++  S9uW32 (S9U_SE + 0x618, 0xFFFFFFFF); S9uW32 (S9U_SE + 0xC44, 0xFFFFFFFF); S9uW32 (S9U_SE + 0xD44, 0xFFFFFFFF);
++  S9uW32 (S9U_SE + (Rd ? 0x270 : 0x26C), Len);
++  S9uW32 (S9U_SE + 0x600, ((Rd ? 2U : 1U) << 27) | (0x5DU << 9) | (Stretch ? 4U : 0U));
++  S9uStk (Rd ? 0xE5 : 0xE1);
++  S9uW32 (S9U_SE + DOff + 0x4C, 7);                    // DMA_*_IRQ_EN_SET: done | eot | ahb err
++  S9uW32 (S9U_SE + DOff + 0x30, (UINT32)Buf);
++  S9uW32 (S9U_SE + DOff + 0x34, (UINT32)(Buf >> 32));
++  S9uW32 (S9U_SE + DOff + 0x38, Rd ? 0 : 1);           // TX: EOT buffer; RX: 0
++  __asm__ volatile ("dsb sy" ::: "memory");
++  S9uStk (Rd ? 0xE6 : 0xE2);
++  S9uW32 (S9U_SE + DOff + 0x3C, Len);
++  S9uStk (Rd ? 0xE7 : 0xE3);
++  for (i = 0; i < 2000; i++) {                          // 20 ms
++    gBS->Stall (10);
++    M = S9uR32 (S9U_SE + 0x610); Dm = S9uR32 (S9U_SE + DOff + 0x40);
++    if (Dm & 4) { Rc = 4; break; }
++    if (M & ((1U << 3) | (1U << 5) | (1U << 10) | (1U << 12) | (1U << 13) | (1U << 2) | (1U << 1))) { Rc = 2; break; }
++    if ((Dm & 1) && (M & 1)) { Rc = 0; break; }
++    if ((Dm & 1) && (i > 50)) { Rc = 0; break; }
++  }
++  S9uStk (Rd ? 0xE8 : 0xE4);
++  *GpLen = S9uR32 (S9U_SE + 0x910);
++  *St = (M & 0xFFFF) | ((Dm & 0xFFFF) << 16);
++  if (Rc) {                                             // cancel, then abort, then DMA FSM reset (Linux cancel/abort/fsm_rst)
++    S9uW32 (S9U_SE + 0x604, 4);
++    for (i = 0; (i < 1000) && !(S9uR32 (S9U_SE + 0x610) & (1U << 4)); i++) { gBS->Stall (10); }
++    if (i >= 1000) {
++      S9uW32 (S9U_SE + 0x604, 2);
++      for (i = 0; (i < 1000) && !(S9uR32 (S9U_SE + 0x610) & (1U << 5)); i++) { gBS->Stall (10); }
++    }
++    S9uW32 (S9U_SE + DOff + 0x58, 1);
++    for (i = 0; (i < 1000) && !(S9uR32 (S9U_SE + DOff + 0x40) & (1U << 3)); i++) { gBS->Stall (10); }
++  }
++  S9uW32 (S9U_SE + 0x618, 0xFFFFFFFF); S9uW32 (S9U_SE + 0xC44, 0xFFFFFFFF); S9uW32 (S9U_SE + 0xD44, 0xFFFFFFFF);
++  return Rc;
++}
++
++// fb86: Berlin regmap_raw_read(Reg, Len): 4-byte BE address write (stretch) then Len-byte read into Pg+64. Pg page layout:
++// [0..3] address, [64..64+Len) data (Len < 1024 fits in the page). Returns the first failing S9uGeniXfer code, 0 ok.
++STATIC
++UINT32
++S9uBerlinRd (UINT64 Pg, UINT32 Reg, UINT32 Len, UINT32 *St, UINT32 *GpLen)
++{
++  UINT8   *B = (UINT8 *)(UINTN)Pg;
++  UINT32  Rc;
++  B[0] = (UINT8)(Reg >> 24); B[1] = (UINT8)(Reg >> 16); B[2] = (UINT8)(Reg >> 8); B[3] = (UINT8)Reg;
++  SetMem (B + 64, Len, 0xA5);
++  S9uCacheFlush ((UINTN)B, 4096);
++  Rc = S9uGeniXfer (FALSE, Pg, 4, TRUE, St, GpLen);
++  if (Rc != 0) { return 0x10 | Rc; }
++  Rc = S9uGeniXfer (TRUE, Pg + 64, Len, FALSE, St, GpLen);
++  S9uCacheFlush ((UINTN)B, 4096);
++  return Rc ? (0x20 | Rc) : 0;
++}
++// Linux goodix_berlin_checksum_valid: 8-bit byte sum of all but the last 2 bytes == trailing le16; plus the dummy-data test.
++STATIC
++UINT32
++S9uSumOk (CONST UINT8 *D, UINT32 N)
++{
++  UINT32  i, Sum = 0, Live = 0;
++  for (i = 0; i + 2 < N; i++) { Sum += D[i]; if ((D[i] != 0) && (D[i] != 0xFF)) { Live = 1; } }
++  return (Live && ((Sum & 0xFFFF) == (UINT32)(D[N - 2] | (D[N - 1] << 8)))) ? 1 : 0;
++}
++
++// fb90: poll the Berlin event buffer for a fixed window and record what the firmware reports. Samsung 6936 layout
++// (agcarbajo support-samsung-goodix-16-byte-events.patch): header 8 (status bit7 touch, request_type & 0xF = n, le16 checksum
++// at 6) + n x 16-byte records + le16 checksum; first read is 26 bytes, the rest (n-1)*16 at +26. Record: d0 bits 1:0 event id
++// (0 = coordinate), bits 5:2 finger id, bits 7:6 action (3 = release); x = d1<<4 | d3>>4, y = d2<<4 | d3&0xF, major = d4.
++// Each event with status != 0 is acknowledged like goodix_berlin_irq (write 0 to touch_data_addr). Stops after 16 straight
++// transfer errors. Output ".TC<polls>,<t0 s>,<len s>/<ev>,<coord>,<rel>,<badhdr>,<baddata>,<err>,<nmax>/<minx>,<maxx>,<miny>,
++// <maxy>/<first 3 coord: id.act.x.y>/<last coord>".
++#define S9U_TC_WINDOW_S  150   // stays well under the 5-min UEFI boot-option watchdog
++// fb91: fb90b got real coordinates but ~half the frames failed the data checksum and one header said n=15. Changes:
++// (1) read only while INT (GPIO25, active low) is low, like Linux's level IRQ, to avoid torn reads;
++// (2) stats per frame size: n histogram (1,2,3,4,5+,>10), bad-data count for n==1 and n>1, finger-id mask, max fingers held
++//     in one checksum-valid frame; (3) hex of the first frame that fails (header 8 + 18) for offline decoding.
++// Output ".TC<polls>,<t0>,<len>,<intlow>/<ev>,<coord>,<rel>,<bh>,<bd1>,<bdN>,<err>/<h1>,<h2>,<h3>,<h4>,<h5>,<hX>/<idmask>,<maxheld>/
++// <minx>,<maxx>,<miny>,<maxy>/<last id.act.x.y>/<badhex>".
++STATIC
++VOID
++S9uTouchPoll (UINT64 Pg, UINT32 Tda, CHAR8 *Out, UINTN Cap)
++{
++  UINT8   *B = (UINT8 *)(UINTN)Pg;
++  UINT8   *H = B + 64, *Dt = B + 72;
++  UINT64  T0, Tn, Fq;
++  UINT32  Polls = 0, IntLow = 0, Ev = 0, Co = 0, Rel = 0, BadH = 0, Bd1 = 0, BdN = 0, Err = 0, Run = 0, St, Gl, Rc, n, k, Len;
++  UINT32  Hist[6] = { 0 }, IdMask = 0, MaxHeld = 0, Held;
++  UINT32  MinX = 0xFFFF, MaxX = 0, MinY = 0xFFFF, MaxY = 0;
++  CHAR8   Last[24], Bad[60];
++  Last[0] = '\0'; Bad[0] = '\0';
++  __asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (Fq));
++  if (Fq == 0) { Fq = 19200000; }
++  __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (T0) :: "memory");
++  for (;;) {
++    __asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (Tn) :: "memory");
++    if (Tn - T0 >= (UINT64)S9U_TC_WINDOW_S * Fq) { break; }
++    if (Run >= 16) { break; }
++    Polls++;
++    if ((S9uR32 (0x0F119004UL) & 1) != 0) { gBS->Stall (200); continue; }   // INT high: nothing pending
++    IntLow++;
++    Rc = S9uBerlinRd (Pg, Tda, 26, &St, &Gl);
++    if (Rc != 0) { Err++; Run++; gBS->Stall (2000); continue; }
++    Run = 0;
++    if (H[0] != 0) {
++      Ev++;
++      if (!S9uSumOk (H, 8)) {
++        BadH++;
++        if (Bad[0] == '\0') { for (k = 0; k < 26; k++) { AsciiSPrint (Bad + 2 * k, 3, "%02x", H[k]); } }
++      } else if (H[0] & 0x80) {
++        n = H[2] & 0xF;  // fb92: Linux request_type = header byte 2
++        Hist[(n > 10) ? 5 : ((n >= 5) ? 4 : ((n == 0) ? 4 : n - 1))]++;
++        if ((n >= 1) && (n <= 10)) {
++          Rc = 0;
++          if (n > 1) {
++            B[0] = (UINT8)((Tda + 26) >> 24); B[1] = (UINT8)((Tda + 26) >> 16); B[2] = (UINT8)((Tda + 26) >> 8); B[3] = (UINT8)(Tda + 26);
++            S9uCacheFlush ((UINTN)B, 4096);
++            Rc = S9uGeniXfer (FALSE, Pg, 4, TRUE, &St, &Gl);
++            if (Rc == 0) { Rc = S9uGeniXfer (TRUE, Pg + 64 + 26, (n - 1) * 16, FALSE, &St, &Gl); S9uCacheFlush ((UINTN)B, 4096); }
++            if (Rc != 0) { Err++; }
++          }
++          Len = n * 16 + 2;
++          if ((Rc == 0) && !S9uSumOk (Dt, Len)) {
++            if (n == 1) { Bd1++; } else { BdN++; }
++            if (Bad[0] == '\0') { for (k = 0; k < 26; k++) { AsciiSPrint (Bad + 2 * k, 3, "%02x", H[k]); } }
++          } else if (Rc == 0) {
++            Held = 0;
++            for (k = 0; k < n; k++) {
++              UINT8   *d = Dt + 16 * k;
++              UINT32  x, y;
++              if ((d[0] & 3) != 0) { continue; }
++              Co++;
++              IdMask |= 1U << ((d[0] >> 2) & 0xF);
++              x = ((UINT32)d[1] << 4) | (d[3] >> 4); y = ((UINT32)d[2] << 4) | (d[3] & 0xF);
++              if ((d[0] >> 6) == 3) { Rel++; }
++              else {
++                Held++;
++                if (x < MinX) { MinX = x; } if (x > MaxX) { MaxX = x; }
++                if (y < MinY) { MinY = y; } if (y > MaxY) { MaxY = y; }
++              }
++              AsciiSPrint (Last, sizeof (Last), "%d.%d.%d.%d", (d[0] >> 2) & 0xF, d[0] >> 6, x, y);
++            }
++            if (Held > MaxHeld) { MaxHeld = Held; }
++          }
++        } else if (Bad[0] == '\0') { for (k = 0; k < 26; k++) { AsciiSPrint (Bad + 2 * k, 3, "%02x", H[k]); } }
++      }
++    }
++    // acknowledge (Linux: regmap_write(touch_data_addr, 0)), also for status 0 with INT low
++    B[0] = (UINT8)(Tda >> 24); B[1] = (UINT8)(Tda >> 16); B[2] = (UINT8)(Tda >> 8); B[3] = (UINT8)Tda; B[4] = 0;
++    S9uCacheFlush ((UINTN)B, 4096);
++    if (S9uGeniXfer (FALSE, Pg, 5, FALSE, &St, &Gl) != 0) { Err++; }
++    gBS->Stall (300);
++  }
++  AsciiSPrint (Out, Cap, ".TC%d,%d,%d,%d/%d,%d,%d,%d,%d,%d,%d/%d,%d,%d,%d,%d,%d/%x,%d/%d,%d,%d,%d/%a/%a", Polls, (UINT32)(T0 / Fq),
++               (UINT32)((Tn - T0) / Fq), IntLow, Ev, Co, Rel, BadH, Bd1, BdN, Err, Hist[0], Hist[1], Hist[2], Hist[3], Hist[4], Hist[5],
++               IdMask, MaxHeld, (MinX == 0xFFFF) ? 0 : MinX, MaxX, (MinY == 0xFFFF) ? 0 : MinY, MaxY, Last, Bad);
++}
++
++// fb85: pass-through mapping for QUP wrap1 stream 0xa3 in the apps SMMU, as sheng's SmmuBypass.h (TouchProbe.cpp:450, used
++// for this exact stream on another SM8550 board). fb84: sCR0=0x2F0406 (USFCFG=1: unmatched streams fault), 6 valid SMRs,
++// none for 0xa3 -> fb83's reset at E3 (first TX DMA read). Last context bank (69) read SCTLR.M=0, CBAR=0, CBA2R=0: unused.
++// Writes, each read back before the next: CB69 SCTLR=0, CBA2R=1 (VA64), CBAR=0x10000 (S1_TRANS_S2_BYPASS); S2CR[free]=69
++// (TYPE=TRANSLATE; TYPE=BYPASS reads back FAULT on this firmware per sheng); then SMR[free]=VALID|0xa3. Volatile, reset clears.
++// Returns 0 ok (or already mapped); else an error code and nothing after the failing step is written.
++STATIC
++UINT32
++S9uSmmuBypassA3 (UINT32 *SlotOut)
++{
++  CONST UINTN  B = 0x15000000UL;
++  UINT32       Id0, Id1, Id2, Count, Pages, Banks, Bank, i, Smr, Msk, Slot = 0xFFFF, Cb, Mapped = 0xFFFF;
++
++  Id0 = S9uR32 (B + 0x20); Id1 = S9uR32 (B + 0x24); Id2 = S9uR32 (B + 0x28);
++  if (!(Id0 & (1U << 30)) || !(Id2 & (1U << 12))) { return 0x11; }
++  Count = Id0 & 0xFF; if (Count > 128) { Count = 128; }
++  Pages = 1U << (((Id1 >> 28) & 7) + 1);
++  Banks = Id1 & 0xFF;
++  if ((Id1 >> 31) || (Banks < 2) || (Banks > 128) || (Pages > 128) || ((Pages + Banks) * 4096U > 0xD0000U)) { return 0x12; }
++  Bank = Banks - 1;
++  for (i = 0; i < Count; i++) {
++    Smr = S9uR32 (B + 0x800 + 4 * i);
++    if (!(Smr & 0x80000000U)) { if (Slot == 0xFFFF) { Slot = i; } continue; }
++    Msk = (Smr >> 16) & 0x7FFF;
++    if ((((Smr ^ 0xA3U) & 0x7FFF) & ~Msk) == 0) { Mapped = i; }
++    else if ((S9uR32 (B + 0xC00 + 4 * i) & 0x300FF) == Bank) { return 0x13; }   // someone else already uses bank 69
++  }
++  if (Mapped != 0xFFFF) { *SlotOut = Mapped; return ((S9uR32 (B + 0xC00 + 4 * Mapped) & 0x300FF) == Bank) ? 0 : 0x14; }
++  if (Slot == 0xFFFF) { return 0x15; }
++  *SlotOut = Slot;
++  Cb = (Pages + Bank) * 4096U;
++  if (S9uR32 (B + Cb) & 1) { return 0x16; }                  // bank has translation enabled: not ours
++  S9uStk (0xCB);
++  S9uW32 (B + Cb, 0);
++  S9uW32 (B + 0x1800 + 4 * Bank, 1);
++  S9uW32 (B + 0x1000 + 4 * Bank, 0x10000);
++  __asm__ volatile ("dsb sy" ::: "memory");
++  if ((S9uR32 (B + Cb) != 0) || (S9uR32 (B + 0x1800 + 4 * Bank) != 1) || (S9uR32 (B + 0x1000 + 4 * Bank) != 0x10000)) { return 0x17; }
++  S9uStk (0xCC);
++  S9uW32 (B + 0xC00 + 4 * Slot, Bank);
++  __asm__ volatile ("dsb sy" ::: "memory");
++  if (S9uR32 (B + 0xC00 + 4 * Slot) != Bank) { return 0x18; }
++  S9uStk (0xCD);
++  S9uW32 (B + 0x800 + 4 * Slot, 0x80000000U | 0xA3U);
++  __asm__ volatile ("dsb sy" ::: "memory");
++  if ((S9uR32 (B + 0x800 + 4 * Slot) != (0x80000000U | 0xA3U)) || (S9uR32 (B + 0xC00 + 4 * Slot) != Bank)) { return 0x19; }
++  S9uStk (0xCE);
++  return 0;
++}
++
++STATIC
++VOID
++S9uGt9916Read (CHAR8 *CommandLine, UINTN Cap)
++{
++  S9U_CLOCK_PROTO       *Ck = NULL;
++  EFI_STATUS            (EFIAPI *GetHz)(VOID *, UINTN, UINT32 *);
++  EFI_STATUS            (EFIAPI *CalcHz)(VOID *, UINTN, UINT32 *);
++  EFI_STATUS            Gs = 0, Cs = 0;
++  UINT32                Hc = 0;
++  EFI_PHYSICAL_ADDRESS  Pg = 0xFFFFFFFFULL;
++  UINTN                 Id = 0, j;
++  UINT32                Hz = 0, DIf, Rc = 0, Rw = 0xFF, Rr = 0xFF, Sw = 0, Sr = 0, Gw = 0, Gr = 0, Ok = 0;
++  UINT8                 *B;
++  CHAR8                 Out[300], Hx[96];
++  UINT32                IcLen = 0, IcOk = 0, Off = 0, Tda = 0, R3 = 0xFF, S3 = 0, R4 = 0xFF, R5 = 0xFF, In0 = 9, In1 = 0, In2 = 9;
++  CHAR8                 Hy[20], Tc[220];
++
++  UINT32                Prev, Tag, Sm = 0xFF, SmSlot = 0xFFFF;
++  Hx[0] = '\0'; Hy[0] = '\0'; Tc[0] = '\0';
++  DbTrace (0x87, 0xD0);
++  Prev = DbRead (0x41); Tag = DbRead (0x42);
++  if ((Tag == S9U_I2C_TAG) && (Prev >= 0xC8) && (Prev < 0xF0) && (Prev != 0xD5)) {
++    DbTrace (0x43, (UINT8)Prev); S9uStk (0xEE);           // previous attempt died at Prev: skip I2C on this boot, boot normally
++    AsciiSPrint (Out, sizeof (Out), ".TIS%x", Prev);
++    if (AsciiStrLen (CommandLine) + AsciiStrLen (Out) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Out); }
++    return;
++  }
++  if (Tag == S9U_I2C_TAG && Prev == 0xEE) {
++    AsciiSPrint (Out, sizeof (Out), ".TIS%x/%x", Prev, DbRead (0x43));   // already skipped once: keep skipping
++    if (AsciiStrLen (CommandLine) + AsciiStrLen (Out) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Out); }
++    return;
++  }
++  DbTrace (0x42, S9U_I2C_TAG); S9uStk (0xD0);
++  if (((S9uR32 (0x0F12C004UL) & 1) == 0) || ((S9uR32 (0x0F12D004UL) & 1) == 0)) { Rc |= 1; }   // SDA/SCL must idle high
++  if (!EFI_ERROR (gBS->LocateProtocol (&mS9uClockGuid, NULL, (VOID **)&Ck)) && (Ck != NULL) &&
++      !EFI_ERROR (Ck->GetClockID (Ck, "gcc_qupv3_wrap1_s4_clk", &Id))) {
++    GetHz = (EFI_STATUS (EFIAPI *)(VOID *, UINTN, UINT32 *))((VOID **)Ck)[7];   // _EFI_CLOCK_PROTOCOL: GetClockFreqHz (EFIClock.h:1081)
++    S9uStk (0xC8);
++    Gs = GetHz (Ck, Id, &Hz);
++    S9uStk (0xC9);
++    if (EFI_ERROR (Gs)) { Hz = 1; }
++    // fb82: fb81 GetClockFreqHz failed (Hz=1, gate bit 8). Also measure through CalcClockFreqHz (EFIClock.h:428, slot 8).
++    CalcHz = (EFI_STATUS (EFIAPI *)(VOID *, UINTN, UINT32 *))((VOID **)Ck)[8];
++    Cs = CalcHz (Ck, Id, &Hc);
++    S9uStk (0xCA);
++    if (EFI_ERROR (Cs)) { Hc = 1; }
++  }
++  DIf = S9uR32 (S9U_SE + 0xE20);                        // DMA_IF_EN_RO (never write 0x2004: sheng saw 0x2008 abort)
++  if ((DIf & 1) == 0) { Rc |= 2; }
++  // fb82: the source rate is reported, not gated. Use the 19.2 MHz 100 kHz row {div 7, high 10, low 12, cycle 26}: ~105 kHz at
++  // 19.2 MHz, 176 kHz at 32 MHz, 40 kHz at 7.37 MHz (the sm8550 QUP DFS levels Linux matches against), all within Fm.
++  if (EFI_ERROR (gBS->AllocatePages (AllocateMaxAddress, EfiBootServicesData, 1, &Pg))) { Rc |= 4; }
++  DbTrace (0x87, 0xD1); S9uStk (0xD1);
++  if (Rc == 0) {
++    Sm = S9uSmmuBypassA3 (&SmSlot);
++    if (Sm != 0) { Rc |= 0x10; }
++  }
++  if (Rc == 0) {
++    B = (UINT8 *)(UINTN)Pg;
++    ZeroMem (B, 4096);
++    B[0] = 0x00; B[1] = 0x01; B[2] = 0x00; B[3] = 0x14;   // 0x10014, big endian (regmap reg_bits 32)
++    SetMem (B + 64, 28, 0xA5);
++    S9uCacheFlush ((UINTN)B, 4096);
++    // geni_se_init (irq_clear, io_init, io_set_mode) + packing + clock, as qcom_geni_i2c_conf / geni_i2c_init do
++    S9uW32 (S9U_SE + 0xE18, 0);
++    S9uW32 (S9U_SE + 0x618, 0xFFFFFFFF); S9uW32 (S9U_SE + 0x648, 0xFFFFFFFF);
++    S9uW32 (S9U_SE + 0xC44, 0xFFFFFFFF); S9uW32 (S9U_SE + 0xD44, 0xFFFFFFFF);
++    S9uW32 (S9U_SE + 0xE1C, 0xFFFFFFFF);
++    S9uW32 (S9U_SE + 0x28, S9uR32 (S9U_SE + 0x28) | 0x7F);
++    S9uW32 (S9U_SE + 0xE30, S9uR32 (S9U_SE + 0xE30) | 0xF);
++    S9uW32 (S9U_SE + 0x24, 0x7F);
++    S9uW32 (S9U_SE + 0x20, 1);
++    S9uW32 (S9U_SE + 0xE1C, S9uR32 (S9U_SE + 0xE1C) | 0xF);
++    S9uW32 (S9U_SE + 0x260, 0x7F8FE); S9uW32 (S9U_SE + 0x264, 0xFFEFE);
++    S9uW32 (S9U_SE + 0x284, 0x7F8FE); S9uW32 (S9U_SE + 0x288, 0xFFEFE);
++    S9uW32 (S9U_SE + 0x254, 0);
++    S9uW32 (S9U_SE + 0x7C, 0);                          // DFS level 0 = 19.2 MHz (checked through GetClockFreqHz above)
++    S9uW32 (S9U_SE + 0x48, (7U << 4) | 1U);
++    S9uW32 (S9U_SE + 0x278, (10U << 20) | (12U << 10) | 26U);
++    S9uW32 (S9U_SE + 0x614, S9uR32 (S9U_SE + 0x614) & ~((1U << 0) | (1U << 30) | (1U << 26) | (1U << 27)));   // select_dma_mode
++    S9uW32 (S9U_SE + 0x258, S9uR32 (S9U_SE + 0x258) | 1);
++    DbTrace (0x87, 0xD2); S9uStk (0xD2);
++    // fb86: fb85 read the FW version (BERLIN / patch 6936, checksum ok). Now: IC info at 0x10070 (2-byte LE length, then the
++    // whole block, byte-sum checksum), parse touch_data_addr (Linux goodix_berlin_parse_ic_info), then read 42 bytes of the event
++    // buffer at touch_data_addr (header 8 + 2x16 Samsung events + 2). Reads only: no 0xAA confirm, no status clear.
++    Rw = S9uBerlinRd (Pg, 0x10014, 28, &Sw, &Gw);
++    if (Rw == 0) { Ok = S9uSumOk (B + 64, 28); }
++    if (Rw == 0) {
++      Rr = S9uBerlinRd (Pg, 0x10070, 2, &Sr, &Gr);
++      if (Rr == 0) { IcLen = B[64] | (B[65] << 8); }
++      if ((Rr == 0) && (IcLen > 64) && (IcLen < 1024)) {
++        Rr = S9uBerlinRd (Pg, 0x10070, IcLen, &Sr, &Gr);
++        if (Rr == 0) {
++          IcOk = S9uSumOk (B + 64, IcLen);
++          Off = 2 + 16 + 10 + 4;
++          for (j = 0; (j < 5) && (Off < IcLen); j++) { Off += 1 + 2 * B[64 + Off]; }
++          if (Off + 48 <= IcLen) { Tda = B[64 + Off + 44] | (B[64 + Off + 45] << 8) | (B[64 + Off + 46] << 16) | ((UINT32)B[64 + Off + 47] << 24); }
++        }
++      }
++      if ((Rr == 0) && (Tda != 0) && (Tda < 0x100000)) {
++        // fb89: Samsung 6936 layout (agcarbajo support-samsung-goodix-16-byte-events.patch): header 8 + one 16-byte record + 2 = 26.
++        // fb88 saw a pending, checksum-valid event (status 0x80, n=1, record event-id 1 = not a coordinate). Now acknowledge it the
++        // way goodix_berlin_irq does (regmap_write(touch_data_addr, 0): 4-byte BE address + one 0x00 byte), then check that INT
++        // (GPIO25, active low) goes high and that a re-read shows status 0.
++        In0 = S9uR32 (0x0F119004UL) & 1;
++        R3 = S9uBerlinRd (Pg, Tda, 26, &S3, &Gr);
++        if (R3 == 0) { for (j = 0; j < 26; j++) { AsciiSPrint (Hx + 2 * j, 3, "%02x", B[64 + j]); } }
++        if (R3 == 0) {
++          B[0] = (UINT8)(Tda >> 24); B[1] = (UINT8)(Tda >> 16); B[2] = (UINT8)(Tda >> 8); B[3] = (UINT8)Tda; B[4] = 0;
++          S9uCacheFlush ((UINTN)B, 4096);
++          DbTrace (0x87, 0xD3); S9uStk (0xD3);
++          R4 = S9uGeniXfer (FALSE, Pg, 5, FALSE, &S3, &Gr);
++          for (j = 0; j < 4; j++) { gBS->Stall ((j == 0) ? 200 : ((j == 1) ? 1000 : ((j == 2) ? 5000 : 20000))); In1 |= (S9uR32 (0x0F119004UL) & 1) << j; }
++          if (R4 == 0) {
++            R5 = S9uBerlinRd (Pg, Tda, 8, &S3, &Gr);
++            if (R5 == 0) { for (j = 0; j < 8; j++) { AsciiSPrint (Hy + 2 * j, 3, "%02x", B[64 + j]); } }
++          }
++          gBS->Stall (200000);
++          In2 = S9uR32 (0x0F119004UL) & 1;
++          if ((R4 == 0) && (R5 == 0)) {
++            DbTrace (0x87, 0xD4); S9uStk (0xD4);
++            S9uTouchPoll (Pg, Tda, Tc, sizeof (Tc));
++          }
++        }
++      }
++    }
++    gBS->FreePages (Pg, 1);
++  }
++  // fb90: hex dumps retired (fb88/fb89 recorded in BS57); .TC (touch poll window) follows.
++  AsciiSPrint (Out, sizeof (Out), ".TI%x/%x/%x,%x,%x,%x,%x/%d/%d,%d,%x/i%d,%x,%d%a", Rc, Sm, Rw, Rr, R3, R4, R5, Ok, IcLen, IcOk, Tda,
++               In0, In1, In2, Tc);
++  (VOID)Sw; (VOID)Sr;
++  if (AsciiStrLen (CommandLine) + AsciiStrLen (Out) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Out); } else { AsciiStrCatS (CommandLine, Cap, ".TIX"); }
++  DbTrace (0x87, 0xD5); S9uStk (0xD5);
++}
++
++// fb84 (read-only): apps SMMU state for the QUP wrap1 stream 0xa3 (sm8550 DT geniqup@ac0000 iommus = <&apps_smmu 0xa3 0>).
++// fb83 sticky stage E3: the SoC reset after the TX DMA was started (TX_LEN written), before the first poll result.
++// PlatformSec's ArmSmmuDetach (ArmSmmuDetachLib.c) faults/invalidates every non-MDP stream at boot, so 0xa3 likely has no
++// SMR and falls to sCR0.USFCFG. Reads only, one word at a time, same registers ArmSmmuDetach already reads at SEC.
++// Output ".SM<id0>/<id1>/<id2>/<scr0>/<gfsr>/<nvalid>/<idx>,<smr>,<s2cr>/<lastcb sctlr>,<cbar>,<cba2r>".
++STATIC __attribute__((unused))
++VOID
++S9uSmmuProbe (CHAR8 *CommandLine, UINTN Cap)
++{
++  CONST UINTN  B = 0x15000000UL;
++  UINT32       Id0, Id1, Id2, Scr0, Gfsr, Count, Pages, Banks, i, Smr, Msk, Nv = 0, Mi = 0xFFFF, Ms = 0, Mc = 0, Sc = 0, Cb = 0, C2 = 0;
++  CHAR8        Out[160];
++
++  DbTrace (0x87, 0xE0);
++  Id0 = S9uR32 (B + 0x20); Id1 = S9uR32 (B + 0x24); Id2 = S9uR32 (B + 0x28);
++  Scr0 = S9uR32 (B + 0x0); Gfsr = S9uR32 (B + 0x48);
++  Count = Id0 & 0xFF; if (Count > 128) { Count = 128; }
++  Pages = 1U << (((Id1 >> 28) & 7) + 1);
++  Banks = Id1 & 0xFF;
++  for (i = 0; i < Count; i++) {
++    Smr = S9uR32 (B + 0x800 + 4 * i);
++    if (!(Smr & 0x80000000U)) { continue; }
++    Nv++;
++    Msk = (Smr >> 16) & 0x7FFF;
++    if ((((Smr ^ 0xA3U) & 0x7FFF) & ~Msk) == 0 && Mi == 0xFFFF) { Mi = i; Ms = Smr; Mc = S9uR32 (B + 0xC00 + 4 * i); }
++  }
++  DbTrace (0x87, 0xE1);
++  if (!(Id1 >> 31) && (Banks >= 1) && (Banks <= 128) && (Pages <= 128) && ((Pages + Banks) * 4096U <= 0x200000U)) {
++    Sc = S9uR32 (B + (Pages + Banks - 1) * 4096U);
++    Cb = S9uR32 (B + 0x1000 + 4 * (Banks - 1));
++    C2 = S9uR32 (B + 0x1800 + 4 * (Banks - 1));
++  }
++  DbTrace (0x87, 0xE2);
++  AsciiSPrint (Out, sizeof (Out), ".SM%x/%x/%x/%x/%x/%d/%x,%x,%x/%x,%x,%x", Id0, Id1, Id2, Scr0, Gfsr, Nv, Mi, Ms, Mc, Sc, Cb, C2);
++  if (AsciiStrLen (CommandLine) + AsciiStrLen (Out) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Out); } else { AsciiStrCatS (CommandLine, Cap, ".SMX"); }
++}
++
++// fb73 (read-only): GT9916 touch bus state at the hand-off, before writing any touch code.
++// ClockDxe IsClockEnabled/IsClockOn for the QUP wrap1 clocks that the i2c@a90000 SE needs. Then only if S4, core and both
++// AHB clocks read on: one-word reads of SE 0xa90000 id/clock/timing registers (Linux qcom-geni-se.h offsets). Always: TLMM
++// ctl/io of gpio 24 (reset), 25 (int), 44/45 (SDA/SCL). No writes anywhere. Output ".GT<clk>/<se...>/<pins...>".
++STATIC
++VOID
++S9uTouchProbe (CHAR8 *CommandLine, UINTN Cap)
++{
++  STATIC CONST CHAR8  *Nm[5] = { "gcc_qupv3_wrap1_s4_clk", "gcc_qupv3_wrap1_core_clk", "gcc_qupv3_wrap1_core_2x_clk",
++                                 "gcc_qupv3_wrap_1_m_ahb_clk", "gcc_qupv3_wrap_1_s_ahb_clk" };
++  STATIC CONST UINT32 SeOff[9] = { 0x68, 0x64, 0x40, 0x48, 0x7C, 0x278, 0xE24, 0xE28, 0x610 };
++  STATIC CONST UINT32 Pin[4]   = { 24, 25, 44, 45 };
++  S9U_CLOCK_PROTO  *Ck = NULL;
++  UINTN            j, Id;
++  BOOLEAN          En, On;
++  UINT32           Clk = 0, Clk2 = 0, AllOn = 1, Se[9], Pc[4], Pio[4];
++  CHAR8            Gt[200];
++
++  ZeroMem (Se, sizeof (Se));
++  if (!EFI_ERROR (gBS->LocateProtocol (&mS9uClockGuid, NULL, (VOID **)&Ck)) && (Ck != NULL)) {
++    for (j = 0; j < 5; j++) {
++      // per clock 3 bits: bit0 GetID ok, bit1 enabled (vote), bit2 on (branch running)
++      Id = 0; En = 0; On = 0;
++      if (EFI_ERROR (Ck->GetClockID (Ck, Nm[j], &Id))) { AllOn = 0; continue; }
++      Clk |= 1U << (3 * j);
++      if (!EFI_ERROR (Ck->IsClockEnabled (Ck, Id, &En)) && En) { Clk |= 2U << (3 * j); }
++      if (!EFI_ERROR (Ck->IsClockOn (Ck, Id, &On)) && On) { Clk |= 4U << (3 * j); } else if (j != 2) { AllOn = 0; }
++    }
++  } else {
++    Clk = 0xEEEE; AllOn = 0;
++  }
++  // fb75: fb74 read S4 and s_ahb off (Clk 0x1B69). Turn the five QUP wrap1 clocks on through ClockDxe (the only clock path
++  // allowed; no direct GCC write), then re-read. Clk2 uses the same 3-bit encoding plus bit 15 = an EnableClock call failed.
++  if (!AllOn && (Ck != NULL) && (Clk != 0xEEEE)) {
++    AllOn = 1;
++    for (j = 0; j < 5; j++) {
++      Id = 0; En = 0; On = 0;
++      if (EFI_ERROR (Ck->GetClockID (Ck, Nm[j], &Id))) { AllOn = 0; continue; }
++      Clk2 |= 1U << (3 * j);
++      if (EFI_ERROR (Ck->EnableClock (Ck, Id))) { Clk2 |= 0x8000; }
++      if (!EFI_ERROR (Ck->IsClockEnabled (Ck, Id, &En)) && En) { Clk2 |= 2U << (3 * j); }
++      // fb76: s_ahb (j=4) is hardware clock-gated (gcc-sm8550.c hwcg_bit 1 on 0x23280): its CLK_OFF reads 1 while idle even
++      // when voted on (fb75: 3 = id+enabled, not on). Accept it voted; every other clock must read on.
++      if (!EFI_ERROR (Ck->IsClockOn (Ck, Id, &On)) && On) { Clk2 |= 4U << (3 * j); } else if ((j != 2) && !((j == 4) && En)) { AllOn = 0; }
++    }
++  }
++  if (AllOn) {
++    for (j = 0; j < 9; j++) { Se[j] = S9uR32 (0x00A90000UL + SeOff[j]); }
++  } else {
++    Se[0] = 0xDEAD0000;
++  }
++  for (j = 0; j < 4; j++) {
++    Pc[j]  = S9uR32 (0x0F100000UL + 0x1000UL * Pin[j]);
++    Pio[j] = S9uR32 (0x0F100000UL + 0x1000UL * Pin[j] + 4);
++  }
++  AsciiSPrint (Gt, sizeof (Gt), ".GT%x>%x/%x/%x/%x/%x/%x/%x/%x/%x/%x/%x/%x,%x/%x,%x/%x,%x/%x,%x",
++               Clk, Clk2, Se[0], Se[1], Se[2], Se[3], Se[4], Se[5], Se[6], Se[7], Se[8],
++               Pc[0], Pio[0], Pc[1], Pio[1], Pc[2], Pio[2], Pc[3], Pio[3]);
++  {   // fb74: fb73 lost .GT -- boot args (740) + s9ddr (283) already fill the 1024-byte line. The display is fixed, so drop the
++      // old display fields (".P..." to the end of the s9ddr token) when s9ddr is the last token, then append.
++    CHAR8  *Q = AsciiStrStr (CommandLine, "s9ddr="), *P;
++    if ((Q != NULL) && (AsciiStrStr (Q, " ") == NULL)) {
++      // fb88: fb86/fb87 showed the display fields after .V vary by boot path (.X.., .K..), not only .P -- cut everything after
++      // the .V<...> field instead. Fallback to the old .P cut when .V is absent.
++      P = AsciiStrStr (Q, ".V");
++      if (P != NULL) { P = AsciiStrStr (P + 2, "."); }
++      if (P == NULL) { P = AsciiStrStr (Q, ".P"); }
++      if (P != NULL) { *P = '\0'; }
++    }
++  }
++  AsciiSPrint (Gt, sizeof (Gt), ".GT%x>%x", Clk, Clk2);   // fb81: full GT/VR dumps retired (fb76/fb77 recorded); make room for .TI
++  if (AsciiStrLen (CommandLine) + AsciiStrLen (Gt) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Gt); } else { AsciiStrCatS (CommandLine, Cap, ".GTX"); }
++}
++
++// fb93 (read-only): fuel-gauge bus state at the hand-off. The SM5714 charger/gauge sits on i2c@9a0000 (geniqup@9c0000
++// "i2c-master-hub" SE8, pins gpio206/207, Linux clocks GCC_QUPV3_I2C_S8_CLK + GCC_QUPV3_I2C_CORE_CLK, wrapper s-ahb
++// GCC_QUPV3_I2C_S_AHB_CLK). ClockDxe IsClockEnabled/IsClockOn only: no EnableClock, no TLMM access. Only when S8, core and
++// s_ahb (voted; hwcg like wrap1 s_ahb, fb76) read on: one-word reads of SE 0x9a0000 FW_REVISION_RO, IF_DISABLE_RO, GENI_STATUS,
++// SER_M_CLK_CFG. Output ".FG<clk>/<fw>,<ifdis>,<st>,<mclk>", 3 bits per clock as .GT (bit0 id, bit1 enabled, bit2 on).
++STATIC
++VOID
++S9uFgProbe (CHAR8 *CommandLine, UINTN Cap)
++{
++  STATIC CONST CHAR8  *Nm[3] = { "gcc_qupv3_i2c_s8_clk", "gcc_qupv3_i2c_core_clk", "gcc_qupv3_i2c_s_ahb_clk" };
++  STATIC CONST UINT32 SeOff[4] = { 0x68, 0x64, 0x40, 0x48 };
++  S9U_CLOCK_PROTO  *Ck = NULL;
++  UINTN            j, Id;
++  BOOLEAN          En, On;
++  UINT32           Clk = 0, AllOn = 1, Se[4];
++  CHAR8            Fg[64];
++
++  ZeroMem (Se, sizeof (Se));
++  if (!EFI_ERROR (gBS->LocateProtocol (&mS9uClockGuid, NULL, (VOID **)&Ck)) && (Ck != NULL)) {
++    for (j = 0; j < 3; j++) {
++      Id = 0; En = 0; On = 0;
++      if (EFI_ERROR (Ck->GetClockID (Ck, Nm[j], &Id))) { AllOn = 0; continue; }
++      Clk |= 1U << (3 * j);
++      if (!EFI_ERROR (Ck->IsClockEnabled (Ck, Id, &En)) && En) { Clk |= 2U << (3 * j); }
++      if (!EFI_ERROR (Ck->IsClockOn (Ck, Id, &On)) && On) { Clk |= 4U << (3 * j); } else if (!((j == 2) && En)) { AllOn = 0; }
++    }
++  } else {
++    Clk = 0xEEE; AllOn = 0;
++  }
++  if (AllOn) {
++    for (j = 0; j < 4; j++) { Se[j] = S9uR32 (0x009A0000UL + SeOff[j]); }
++  } else {
++    Se[0] = 0xDEAD0000;
++  }
++  AsciiSPrint (Fg, sizeof (Fg), ".FG%x/%x,%x,%x,%x", Clk, Se[0], Se[1], Se[2], Se[3]);
++  if (AsciiStrLen (CommandLine) + AsciiStrLen (Fg) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Fg); } else { AsciiStrCatS (CommandLine, Cap, ".FGX"); }
++}
++
++STATIC CHAR8  mS9uMdpTxt[400];   // db53: MDP liveness around the rscc_ahb switch-off (read-only)
++
++STATIC
++VOID
++S9uDdrProbe (CHAR8 *CommandLine, UINTN Cap)
++{
++  // db16 (read-only): DxeCore timed a 16 MiB chase before the first driver and after every driver (S9U_MEM_TAB).
++  // Print count, min, max, the first entry, every entry that moved >= 1.8x from the last printed one, and the last.
++  // Then one more chase here (DarwinBoot, right before the hand-off).
++  S9U_MEM_TAB           *T = NULL;
++  EFI_PHYSICAL_ADDRESS  Buf = 0;
++  UINTN                 k, Len;
++  UINT32                Last = 0, Mn = 0xFFFFFFFF, Mx = 0, Here = 0, v;
++  CHAR8                 Tmp[40];
++
++  for (k = 0; k < gST->NumberOfTableEntries; k++) {
++    if (CompareGuid (&gST->ConfigurationTable[k].VendorGuid, &mS9uMemGuid)) { T = (S9U_MEM_TAB *)gST->ConfigurationTable[k].VendorTable; }
++  }
++  UINT32 Before = 0, VoteRc = 0, Cst = 0, Polls = 0;
++  if (gBS->AllocatePages (AllocateAnyPages, EfiBootServicesData, EFI_SIZE_TO_PAGES (SIZE_16MB), &Buf) == EFI_SUCCESS) {
++    Before = (UINT32)(S9uChase ((UINT64 *)(UINTN)Buf, SIZE_16MB / 64) / 10);
++    {
++      S9U_CLOCK_PROTO  *Ck = NULL;
++      UINTN            Id = 0;
++      BOOLEAN          On0 = 9, On1 = 9;
++      EFI_STATUS       Sl = 0x55, Sg = 0x55, Sd = 0x55;
++      UINT32           After = 0, After2 = 0;
++      Sl = gBS->LocateProtocol (&mS9uClockGuid, NULL, (VOID **)&Ck);
++      if (!EFI_ERROR (Sl) && (Ck != NULL)) {
++        Sg = Ck->GetClockID (Ck, "disp_cc_mdss_rscc_ahb_clk", &Id);
++        if (!EFI_ERROR (Sg)) {
++          UINT32  Mr0 = S9uR32 (0xAE01000), Ar0 = S9uR32 (0xAE362B4), Te0 = S9uR32 (0xAE36284), Ac0 = S9uR32 (0xAE160F4);
++          (VOID)Ck->IsClockOn (Ck, Id, &On0);
++          UINT32  Rf0 = S9uR32 (0xAE360AC), Rf1 = 0, Rf2 = 0, Rl1 = 0;   // db64: frame counter before / 0.1 s / 0.5 s after re-enabling the MDSS clocks
++          {   // db54: hold the MDSS clocks Linux keeps on while showing a picture, so dropping rscc_ahb leaves the MDP alive
++            STATIC CONST CHAR8  *Keep[] = { "disp_cc_mdss_ahb_clk", "disp_cc_mdss_mdp_clk", "disp_cc_mdss_vsync_clk",
++                                            "disp_cc_mdss_byte0_clk", "disp_cc_mdss_pclk0_clk", "disp_cc_mdss_esc0_clk" };
++            UINTN    j, Kid = 0;
++            BOOLEAN  Kon = 9;
++            CHAR8    Kt[8];
++            // db57: .E text dropped (db54-56 all 001: enabled and on); the enables stay
++            for (j = 0; j < ARRAY_SIZE (Keep); j++) {
++              EFI_STATUS  Sk = Ck->GetClockID (Ck, Keep[j], &Kid), Se = 0x55;
++              Kon = 9;
++              if (!EFI_ERROR (Sk)) { Se = Ck->EnableClock (Ck, Kid); (VOID)Ck->IsClockOn (Ck, Kid, &Kon); }
++              AsciiSPrint (Kt, sizeof (Kt), "%x%x%u", (UINT32)(Sk & 0xF), (UINT32)(Se & 0xF), (UINT32)Kon);
++              (VOID)Kt;
++            }
++          }
++          gBS->Stall (100000); Rf1 = S9uR32 (0xAE360AC); Rl1 = S9uR32 (0xAE360B0); gBS->Stall (400000); Rf2 = S9uR32 (0xAE360AC);
++          {
++            CHAR8  Rt[64];
++            AsciiSPrint (Rt, sizeof (Rt), ".R%x>%x>%x/l%x/s%x", Rf0, Rf1, Rf2, Rl1, S9uR32 (0xAE94008));
++            AsciiStrCatS (mS9uMdpTxt, sizeof (mS9uMdpTxt), Rt);
++          }
++          // db65 RSC read removed in db67 (result: WRAPPER_CTRL 0, OVERRIDE 0x120, drv idle)
++          Sd = Ck->DisableClock (Ck, Id);
++          (VOID)Ck->IsClockOn (Ck, Id, &On1);
++          gBS->Stall (100000);
++          {
++            CHAR8  Mt[64];
++            AsciiSPrint (Mt, sizeof (Mt), ".M%x/%x/%x/%x>%x/%x/%x/%x", Mr0, Ar0, Te0, Ac0,
++                         S9uR32 (0xAE01000), S9uR32 (0xAE362B4), S9uR32 (0xAE36284), S9uR32 (0xAE160F4));
++            AsciiStrCatS (mS9uMdpTxt, sizeof (mS9uMdpTxt), Mt);
++          }
++          {   // db58 (read-only): DSI0 status + link clocks at handover (db57: DSI STATUS0=5 cmd MDP busy, line count stuck at 6, DANGER 0)
++            CHAR8  Qt[96];
++            AsciiSPrint (Qt, sizeof (Qt), ".H%x/%x/%x/%x/%x/%x", S9uR32 (0xAE956B0), S9uR32 (0xAF0810C), S9uR32 (0xAF08028),
++                         S9uR32 (0xAE94120), S9uR32 (0xAE94008), S9uR32 (0xAF080AC));
++            AsciiStrCatS (mS9uMdpTxt, sizeof (mS9uMdpTxt), Qt);
++          }
++        }
++      }
++      gBS->Stall (100000);
++      After = (UINT32)(S9uChase ((UINT64 *)(UINTN)Buf, SIZE_16MB / 64) / 10);
++      gBS->Stall (900000);
++      After2 = (UINT32)(S9uChase ((UINT64 *)(UINTN)Buf, SIZE_16MB / 64) / 10);
++      AsciiSPrint (mS9uRsccTxt, sizeof (mS9uRsccTxt), ".K%x/%x/%x.o%u>%u.c%u>%u>%u", (UINT32)(Sl & 0xFF), (UINT32)(Sg & 0xFF), (UINT32)(Sd & 0xFF), (UINT32)On0, (UINT32)On1, Before, After, After2);
++    }
++    // db26: display scan-out test. DPU INTF timing engines (Linux dpu_9_0_sm8550: intf_0..3 at mdp+0x34000..0x37000,
++    // mdp at 0xAE01000 -> 0xAE35000..0xAE38000; TIMING_ENGINE_EN +0x0, FRAME_COUNT +0xAC). Read EN and frame counter
++    // twice 50 ms apart; for every engine that is enabled and counting, write EN=0 (stop scan-out), wait 50 ms,
++    // re-chase, then write the original value back. Volatile, reset with the SoC.
++    (VOID)&S9uBcmVote; (VOID)Cst; (VOID)Polls;
++    {
++      UINTN   q, Ib = 0xAE35000;
++      UINT32  En[4], F0[4], F1[4], Stopped = 0;
++      CHAR8   Dt[96];
++      for (q = 0; q < 4; q++) { En[q] = S9uR32 (Ib + 0x1000 * q); F0[q] = S9uR32 (Ib + 0x1000 * q + 0xAC); }
++      gBS->Stall (50000);
++      for (q = 0; q < 4; q++) { F1[q] = S9uR32 (Ib + 0x1000 * q + 0xAC); }
++      for (q = 0; q < 4; q++) {
++        if (((En[q] & 1) != 0) && (F1[q] != F0[q])) { S9uW32 (Ib + 0x1000 * q, 0); Stopped |= 1U << q; }
++      }
++      gBS->Stall (50000);
++      Here = (UINT32)(S9uChase ((UINT64 *)(UINTN)Buf, SIZE_16MB / 64) / 10);
++      for (q = 0; q < 4; q++) { if (Stopped & (1U << q)) { S9uW32 (Ib + 0x1000 * q, En[q]); } }
++      gBS->Stall (50000);
++      VoteRc = (UINT32)(S9uChase ((UINT64 *)(UINTN)Buf, SIZE_16MB / 64) / 10);   // db26: after restore
++      AsciiSPrint (Dt, sizeof (Dt), ".s%x.e%x/%x/%x/%x.f%u/%u/%u/%u", Stopped, En[0], En[1], En[2], En[3], F1[0] - F0[0], F1[1] - F0[1], F1[2] - F0[2], F1[3] - F0[3]);
++      Cst = 0; AsciiStrCpyS (mS9uDispTxt, sizeof (mS9uDispTxt), Dt);
++    }
++    gBS->FreePages (Buf, EFI_SIZE_TO_PAGES (SIZE_16MB));
++  }
++  Len = AsciiStrLen (CommandLine);
++  if (Len + 64 >= Cap) { return; }   // db16b: boot args are ~770 chars, the old 480 budget skipped everything
++  // db31 (read-only). db29 overclaimed: its fixed block was only printed up to ICBDxe start, before any slowdown.
++  // Here: (1) first table entry where the FIXED block (same physical address all along) exceeds 300 ns, and first entry
++  // where a FRESH block does (+ its MB); (2) at hand-off, re-allocate the fixed block's exact address and chase it;
++  // (3) the 8 slots 0x80000000..0xF0000000 again. Same physical address slow at hand-off -> time effect, not address.
++  {
++    UINT64  S, A;
++    UINT32  ns, FixMb = 0, FxAt = 0, FxV = 0, FrAt = 0, FrV = 0, FrMb = 0, FxLast = 0, FxHere = 0;
++    CHAR8   FxN[8] = { 0 }, FrN[8] = { 0 };
++    UINTN   q;
++    if ((T != NULL) && (T->Magic == 0x4D395553) && (T->Count > 1) && (T->Count <= 192)) {
++      FixMb = T->E[191].Seq;
++      for (k = 1; k < T->Count; k++) {
++        if ((FxAt == 0) && (T->E[k].Ns != 0) && (T->E[k].Ns != 0xFFFFFFFF) && (T->E[k].Ns > 300)) {
++          FxAt = (UINT32)k; FxV = T->E[k].Ns; for (q = 0; q < 6 && T->E[k].Name[q] != 0; q++) { FxN[q] = T->E[k].Name[q]; }
++        }
++        if ((T->E[k].Ns != 0) && (T->E[k].Ns != 0xFFFFFFFF)) { FxLast = (UINT32)k; }
++        if ((FrAt == 0) && ((T->E[k].Seq & 4095) > 300) && ((T->E[k].Seq & 4095) != 4095)) {
++          FrAt = (UINT32)k; FrV = T->E[k].Seq & 4095; FrMb = T->E[k].Seq >> 12; for (q = 0; q < 6 && T->E[k].Name[q] != 0; q++) { FrN[q] = T->E[k].Name[q]; }
++        }
++      }
++    }
++    if (FixMb != 0) {
++      A = (UINT64)FixMb << 20;
++      if (gBS->AllocatePages (AllocateAddress, EfiBootServicesData, EFI_SIZE_TO_PAGES (SIZE_16MB), &A) == EFI_SUCCESS) {
++        FxHere = (UINT32)(S9uChase ((UINT64 *)(UINTN)A, SIZE_16MB / 64) / 10);
++        gBS->FreePages (A, EFI_SIZE_TO_PAGES (SIZE_16MB));
++      } else { FxHere = 1; }
++    }
++    AsciiSPrint (CommandLine + Len, Cap - Len, "%as9ddr=74.pre%u.fs%u%a:%u.fr%u%a:%u@%x.n%u",
++                 (Len != 0) ? " " : "", Before, FxAt, FxN, FxV, FrAt, FrN, FrV, FrMb, (T != NULL) ? T->Count : 0);
++    (VOID)FixMb; (VOID)FxHere; (VOID)FxLast;
++    if ((T != NULL) && (T->Magic == 0x4D395553)) {
++      // db39: Tmp is only 40 bytes -> print in pieces (db38 got cut at "F172@16")
++      {   // wd1
++        CHAR8  Wd[48];
++        AsciiSPrint (Wd, sizeof (Wd), ".w%lx", T->WdInfo);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Wd) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Wd); }
++      }
++      if (T->Rd[447] == 0x70) {   // fb70: VBIF #(XBL!=now) #(now!=Ubuntu) then off:XBL>now (XBL!=now first, then now!=Ubuntu)
++        CHAR8   Vs[64];
++        UINT32  *R = T->Rd, e;
++        AsciiSPrint (Vs, sizeof (Vs), ".V%u/%u", R[418], R[419]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Vs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Vs); }
++        for (e = 0; (e < 6) && (R[420 + 3 * e] != 0xFFFF); e++) {
++          AsciiSPrint (Vs, sizeof (Vs), "/%x:%x>%x", R[420 + 3 * e], R[421 + 3 * e], R[422 + 3 * e]);
++          if (AsciiStrLen (CommandLine) + AsciiStrLen (Vs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Vs); }
++        }
++      }
++      if (T->Rd[316] == 0x72) {   // fb72: VBIF restore before START
++        CHAR8   Vs[64];
++        AsciiSPrint (Vs, sizeof (Vs), ".V%u/%u/%u/%u/%u", T->Rd[311], T->Rd[312], T->Rd[313], T->Rd[314], T->Rd[315]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Vs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Vs); }
++      }
++      if (T->Rd[447] == 0x71) {   // fb71: VBIF restore all-diff / cfg-diff / written / cfg-mismatch-after / !=Ubuntu-after
++        CHAR8   Vs[64];
++        AsciiSPrint (Vs, sizeof (Vs), ".V%u/%u/%u/%u/%u", T->Rd[311], T->Rd[312], T->Rd[313], T->Rd[314], T->Rd[315]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Vs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Vs); }
++      }
++      if ((T->Rd[447] == 0x69) || (T->Rd[447] == 0x71)) {   // fb69: F1 t/edge min/max/rows!=740 | F2 t/jmp/rep/bkt1/bkt2/j1/j2/bad/righthalf/Dmin/Dmax/firstrow|D|>1480/back | F3 t/jmp/rep/bkt1/j1/rowsdiff/firstdiff/bad
++        CHAR8   Fs[360];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Fs, sizeof (Fs), ".F%u/%u/%u/%u", R[418], R[419], R[420], R[421]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Fs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Fs); }
++        AsciiSPrint (Fs, sizeof (Fs), ".G%u/%u/%u/%x/%x/%x/%x/%u/%u/%d/%d/%u/%u", R[422], R[423], R[424], R[425], R[426], R[427], R[428],
++                     R[429], R[430], (INT32)R[431], (INT32)R[432], R[433], R[434]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Fs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Fs); }
++        AsciiSPrint (Fs, sizeof (Fs), ".H%u/%u/%u/%x/%x/%u/%u/%u", R[435], R[436], R[437], R[438], R[439], R[440], R[441], R[442]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Fs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Fs); }
++      }
++      if (T->Rd[447] == 0x68) {   // fb68: ticks/INTR/written/bad(of 142*114 samples)/first bad r<<16|x/its value / rows 0,1,2,100,1000,1847 src@x0,src@x1479 (y<<12|x)
++        CHAR8   Es[300];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Es, sizeof (Es), ".E%u/%x/%u/%u/%x/%x/%x,%x/%x,%x/%x,%x/%x,%x/%x,%x/%x,%x/%x",
++                     R[418], R[419], R[420], R[421], R[422], R[423], R[425], R[426], R[427], R[428], R[429], R[430],
++                     R[431], R[432], R[433], R[434], R[435], R[436], R[424]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Es) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Es); }
++      }
++      if (T->Rd[447] == 0x67) {   // fb67: CTL2 before (LAYER/TOP/WB_ACT/FETCH) WB fmt/mux before, poll 100us ticks, INTR, INTR2, written samples, white x @ rows 100..1700, valid rows, mode delta<<16|count, px(100,100)
++        CHAR8   Bs[300];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Bs, sizeof (Bs), ".B%x/%x/%x/%x/%x/%x/%u/%x/%x/%u/%u,%u,%u,%u,%u,%u,%u,%u,%u/%u/%x/%x",
++                     R[418], R[419], R[420], R[421], R[422], R[423], R[424], R[425], R[426], R[427],
++                     R[428], R[429], R[430], R[431], R[432], R[433], R[434], R[435], R[436], R[437], R[438], R[439]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Bs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Bs); }
++      }
++      if (0) {   // fb66: scaler diff masks VIG0 lo/hi, VIG1 lo/hi, first VIG0 diff (idx<<24|now), its XBL value, OP_MODE after/XBL
++        CHAR8   Ss[160];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Ss, sizeof (Ss), ".A%x/%x/%x/%x/%x/%x/%x/%x", R[426], R[427], R[428], R[429], R[430], R[431], R[432], R[433]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Ss) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Ss); }
++      }
++      if (0) {   // fb65 (done): ClockDxe GetClockFreqHz for ahb/mdp/vsync/byte0/pclk0/esc0/hf_axi (decimal Hz)
++        CHAR8   Fs[160];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Fs, sizeof (Fs), ".Q%u/%u/%u/%u/%u/%u/%u", R[418], R[419], R[420], R[421], R[422], R[423], R[424]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Fs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Fs); }
++      }
++      if (0) {   // fb64: VIG0 +0x84 x5 / +0xA4 x5 / VIG1 +0x84 x5 / +0xA4 x5 / max84 VIG0,VIG1 / VIG0 +0x80
++        CHAR8   Gs[300];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Gs, sizeof (Gs), ".G%x,%x,%x,%x,%x/%x,%x,%x,%x,%x/%x,%x,%x,%x,%x/%x,%x,%x,%x,%x/%x/%x/%x",
++                     R[418], R[419], R[420], R[421], R[422], R[423], R[424], R[425], R[426], R[427],
++                     R[428], R[429], R[430], R[431], R[432], R[433], R[434], R[435], R[436], R[437], R[438], R[439], R[447]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Gs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Gs); }
++      }
++      if (T->Rd[440] == 0x63) {   // fb63: TOP INTR_STATUS before clear / INTR_EN / after clear / +100 ms / underrun windows of 50 / frame count
++        CHAR8  Us[96];
++        AsciiSPrint (Us, sizeof (Us), ".U%x/%x/%x/%x/%x/%x", T->Rd[441], T->Rd[442], T->Rd[443], T->Rd[444], T->Rd[445], T->Rd[446]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Us) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Us); }
++      }
++      if (T->Rd[418] == 0x62) {   // fb62: VIG XBL-vs-now diff count / after restore / bitmap of differing word index / first 4 (pipe<<16|off : xbl > now)
++        CHAR8   Ys[220];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Ys, sizeof (Ys), ".Y%x/%x/%x/%x/%x/%x/%x/%x/%x.y%x:%x>%x/%x:%x>%x/%x:%x>%x/%x:%x>%x",
++                     R[439], R[438], R[419], R[420], R[421], R[422], R[423], R[424], R[425],
++                     R[426], R[427], R[428], R[429], R[430], R[431], R[432], R[433], R[434], R[435], R[436], R[437]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Ys) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Ys); }
++      }
++      if (0) {   // fb87: retired (display fixed fb72; fb86 this block took the s9ddr room and cut .GT/.TP/.TI). db88: line curve + stuck status (first so it is never cut)
++        CHAR8   Ns[420];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Ns, sizeof (Ns), ".X%x/%x/%x/%x>%x/%x/%x.x%x/%x/%x/%x.H%x/%x/%x/%x.N%x.n%u,%u,%u,%u,%u,%u,%u,%u,%u,%u.h%x/%x>%x/%x.S%x/%x/%x/%x/%x/%x/%x.Z%x/%x/%x/%x/%x/%x/%x/%x.I%x/%x/%x/%x.T%x/%x/%x/%x",
++                     R[406], R[320], R[360], R[407], R[408], R[409], R[410], R[320 + 26], R[320 + 27], R[320 + 8], R[320 + 9],
++                     R[307], R[308], R[309], R[310], R[263], R[264], R[265], R[266], R[267], R[268], R[269], R[270], R[271], R[272], R[273], R[300], R[301], R[306], R[305],
++                     R[280], R[281], R[282], R[283], R[284], R[285], R[286],
++                     R[287], R[288], R[289], R[290], R[291], R[292], R[293], R[294],
++                     R[295], R[296], R[297], R[298], R[299], R[302], R[303], R[304]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Ns) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Ns); }
++      }
++      if (0) {   // fb87: retired (display fixed fb72; fb86 this block took the s9ddr room and cut .GT/.TP/.TI). db83: SSPP attach summary (short) + DSC flag
++        CHAR8  Rs[120];
++        AsciiSPrint (Rs, sizeof (Rs), ".P%x/%x/%x/%x/%x.q%x/%x/%x/%x/%x>%x", T->Rd[183], T->Rd[184], T->Rd[153], T->Rd[260], T->Rd[262],
++                     T->Rd[192 + 15], T->Rd[192 + 26], T->Rd[192 + 5], T->Rd[192 + 6], T->Rd[192 + 0], T->Rd[261]);   // db85: q = VIG0 XBL 0x108 REQ_PIXELS / 0x134 CDP / 0x60 / 0x64 / 0x3C + 0x108 readback   // db84: g = clock GetID/Enable bits (bits 12/13 = hf_axi)
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Rs) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Rs); }
++      }
++      if (0) {   // fb87: retired (display fixed fb72; fb86 this block took the s9ddr room and cut .GT/.TP/.TI). db78: display restore result first
++        CHAR8   Rq[260];
++        UINT32  *R = T->Rd;
++        AsciiSPrint (Rq, sizeof (Rq), ".W%x/%x.D%x>%x.L%x.C%x>%x>%x.f%u>%u>%u.l%u>%u>%u.F%x>%x>%x.s%x>%x>%x.k%x>%x>%x.t%x>%x>%x.c%u",
++                     R[63], R[62], R[31], R[32], R[33], R[34], R[14], R[35],
++                     R[36], R[42], R[48], R[37], R[43], R[49], R[38], R[44], R[50], R[39], R[45], R[51],
++                     R[40], R[46], R[52], R[41], R[47], R[53], R[54]);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Rq) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Rq); }
++      }
++      if (0) {   // fb87: retired (display fixed fb72; fb86 this block took the s9ddr room and cut .GT/.TP/.TI). db67: drain/kick control first so it never gets cut
++        CHAR8  At[300];
++        AsciiSPrint (At, sizeof (At), ".A%x/%x.d%u/%x/%u/%x.k%u>%u>%u/%x.d%u/%x/%u/%x.K%u>%u>%u/%x/l%x/%x.G%x/%x.d%u/%x/%u/%x.J%u>%u>%u/%x.p%u,%u.r%u,%u",
++                     T->E[164].Ns, T->E[164].Seq, T->E[165].Ns, T->E[165].Seq, T->E[166].Ns, T->E[166].Seq,
++                     T->E[167].Ns, T->E[167].Seq, T->E[168].Ns, T->E[168].Seq, T->E[169].Ns, T->E[169].Seq, T->E[170].Ns, T->E[170].Seq,
++                     T->E[171].Ns, T->E[171].Seq, T->E[172].Ns, T->E[172].Seq, T->E[173].Ns, T->E[173].Seq,
++                     T->E[174].Ns, T->E[174].Seq, T->Pd[0], T->Pd[1], T->Pd[2], T->Pd[3],
++                     T->Pd[4], T->Pd[5], T->Pd[6], T->Pd[7],
++                     T->E[150].Ns, T->E[156].Ns, T->E[157].Ns, T->E[163].Ns);
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (At) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, At); }
++      }
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (mS9uRsccTxt) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, mS9uRsccTxt); }
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (mS9uMdpTxt) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, mS9uMdpTxt); }
++      {   // db55: where the INTF1 frame counter stopped (Image.c E[178]/E[179]) and its value now
++        UINT32  Ix = T->E[178].Ns;
++        CHAR8   N0[8] = { 0 }, N1[8] = { 0 };
++        CHAR8   Ft[160];
++        UINTN   q2;
++        if (Ix < 150) { for (q2 = 0; q2 < 7 && T->E[Ix].Name[q2] != 0; q2++) { N0[q2] = T->E[Ix].Name[q2]; } }
++        if (Ix + 1 < 150) { for (q2 = 0; q2 < 7 && T->E[Ix + 1].Name[q2] != 0; q2++) { N1[q2] = T->E[Ix + 1].Name[q2]; } }
++        AsciiSPrint (Ft, sizeof (Ft), ".FC%u/%u@%u,%a,%a:%u>%u", T->E[179].Seq, T->E[178].Seq, Ix, N0, N1, T->E[179].Ns, S9uR32 (0xAE360AC));
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Ft) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Ft); }
++        AsciiSPrint (Ft, sizeof (Ft), ".A%x/%u/%u/%x/%u/%x/%u>%u/%x/%x.p%u,%u.r%u,%u", T->E[164].Ns, T->E[164].Seq, T->E[165].Ns, T->E[165].Seq,
++                     T->E[166].Ns, T->E[166].Seq, T->E[167].Ns, T->E[167].Seq, T->E[168].Ns, T->E[168].Seq,
++                     T->E[150].Ns, T->E[156].Ns, T->E[157].Ns, T->E[163].Ns);   // db66 (was db58 .V)
++        if (AsciiStrLen (CommandLine) + AsciiStrLen (Ft) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Ft); }
++      }
++      AsciiSPrint (Tmp, sizeof (Tmp), ".ms%u-%u.cp%u/%u/%u", T->E[190].Ns, T->E[189].Ns, T->E[176].Ns, T->E[176].Seq, T->E[185].Seq);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++      AsciiSPrint (Tmp, sizeof (Tmp), ".P%u:%u,%u,%u,%u", T->E[150].Seq, T->E[150].Ns, T->E[151].Ns, T->E[152].Ns, T->E[153].Ns);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++      AsciiSPrint (Tmp, sizeof (Tmp), ",%u,%u,%u", T->E[154].Ns, T->E[155].Ns, T->E[156].Ns);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++      AsciiSPrint (Tmp, sizeof (Tmp), ".R%u:%u,%u,%u,%u", T->E[157].Seq, T->E[157].Ns, T->E[158].Ns, T->E[159].Ns, T->E[160].Ns);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++      AsciiSPrint (Tmp, sizeof (Tmp), ",%u,%u,%u", T->E[161].Ns, T->E[162].Ns, T->E[163].Ns);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++      AsciiSPrint (Tmp, sizeof (Tmp), ".F%u#%u@%u", T->E[177].Ns, T->E[186].Ns, T->E[177].Seq);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++      AsciiSPrint (Tmp, sizeof (Tmp), ".S%u#%u@%u", T->E[181].Ns, T->E[186].Seq, T->E[181].Seq);
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 < Cap) { AsciiStrCatS (CommandLine, Cap, Tmp); }
++    }
++    for (S = 0x80000000ULL; S < 0x80000000ULL; S += 0x10000000ULL) {
++      A = S + 0x8000000ULL;
++      if (gBS->AllocatePages (AllocateAddress, EfiBootServicesData, EFI_SIZE_TO_PAGES (SIZE_16MB), &A) != EFI_SUCCESS) {
++        A = S;
++        if (gBS->AllocatePages (AllocateAddress, EfiBootServicesData, EFI_SIZE_TO_PAGES (SIZE_16MB), &A) != EFI_SUCCESS) { A = 0; }
++      }
++      if (A != 0) {
++        ns = (UINT32)(S9uChase ((UINT64 *)(UINTN)A, SIZE_16MB / 64) / 100);
++        gBS->FreePages (A, EFI_SIZE_TO_PAGES (SIZE_16MB));
++        AsciiSPrint (Tmp, sizeof (Tmp), "%a%u", (S == 0x80000000ULL) ? "" : ",", ns > 999 ? 999 : ns);
++      } else {
++        AsciiSPrint (Tmp, sizeof (Tmp), "%ax", (S == 0x80000000ULL) ? "" : ",");
++      }
++      if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 >= Cap) { break; }
++      AsciiStrCatS (CommandLine, Cap, Tmp);
++    }
++    (VOID)Mn; (VOID)Mx; (VOID)v; (VOID)Last; (VOID)Here; (VOID)VoteRc;
++    return;
++  }
++  if ((T == NULL) || (T->Magic != 0x4D395553) || (T->Count == 0) || (T->Count > 192)) {
++    AsciiSPrint (CommandLine + Len, Cap - Len, "%as9ddr=26.notab.pre%u.off%u.on%u%a", (Len != 0) ? " " : "", Before, Here, VoteRc, mS9uDispTxt);
++    return;
++  }
++  { UINTN MxAt = 0, MnAt = 0;
++  for (k = 0; k < T->Count; k++) { v = T->E[k].Ns; if (v == 0xFFFFFFFF) { continue; } if (v < Mn) { Mn = v; MnAt = k; } if (v > Mx) { Mx = v; MxAt = k; } }
++  AsciiSPrint (CommandLine + Len, Cap - Len, "%as9ddr=29.pre%u.off%u.on%u%a.min%u@%u.max%u@%u", (Len != 0) ? " " : "", Before, Here, VoteRc, mS9uDispTxt, Mn, (UINT32)MnAt, Mx, (UINT32)MxAt); }
++  (VOID)&S9uTcsDump;
++  for (k = 0; k < T->Count; k++) {
++    if (!((k == 0) || ((k >= 44) && (k <= 47)) || (k + 1 == T->Count))) { continue; }
++    { CHAR8 Nm[8]; UINTN q; for (q = 0; q < 5 && T->E[k].Name[q] != 0; q++) { Nm[q] = T->E[k].Name[q]; } Nm[q] = 0;
++      AsciiSPrint (Tmp, sizeof (Tmp), ".%a:%u/%u@%x", Nm, T->E[k].Ns, T->E[k].Seq & 4095, T->E[k].Seq >> 12); }   // db28: fixed-buf ns / fresh ns @ fresh MB(hex)
++    if (AsciiStrLen (CommandLine) + AsciiStrLen (Tmp) + 2 >= Cap) { break; }
++    AsciiStrCatS (CommandLine, Cap, Tmp);
++  }
++  return;   // db19: per-driver list already known (db16b/db18)
++  for (k = 0; k < T->Count; k++) {
++    v = T->E[k].Ns;
++    if (v == 0xFFFFFFFF) { continue; }   // db17: allocation failed, skip
++    if ((k == 0) || (k + 1 == T->Count) || (v * 10 >= Last * 18) || (v * 18 <= Last * 10)) {
++      CHAR8 Nm[8];
++      UINTN q;
++      for (q = 0; q < 7 && T->E[k].Name[q] != 0; q++) { Nm[q] = T->E[k].Name[q]; }
++      Nm[q] = 0;
++      AsciiSPrint (Tmp, sizeof (Tmp), ".%u%a:%u", (UINT32)k, Nm, v);
++      Len = AsciiStrLen (CommandLine);
++      if (Len + AsciiStrLen (Tmp) + 2 >= Cap) { break; }
++      AsciiStrCatS (CommandLine, Cap, Tmp);
++      Last = v;
++    }
++  }
++}
++
+ STATIC UINT32 U32 (CONST VOID *P) { return ReadUnaligned32 ((CONST UINT32 *)P); }
+ STATIC UINT64 U64 (CONST VOID *P) { return ReadUnaligned64 ((CONST UINT64 *)P); }
+ 
+@@ -664,6 +2112,51 @@ PlaceImage (
+ // The table for free memory outside the window (MemoryWindow.h DarwinOutsideRanges): the property
+ // darwinboot-memory-outside of the flattened tree, whose value is empty (base, size) pairs. A property record is a
+ // 32-byte name, a 32-bit length and the value. FALSE when the tree has none or its value is not such a table.
++// S9U mac23: memory the firmware map reserves only for the Android boot chain, free once this loader runs: RSRV0 and
++// the "Kernel" and "Kernel 2" load areas (gts9uwifiPkg MemoryMapLib, EfiReservedMemoryType; Linux uses all three as
++// System RAM). They join the runs outside the window when the table has room; the kernel's kept ranges take out what
++// Samsung's hypervisor holds inside them (uh-heap, uh-guest, kaslr).
++STATIC CONST UINT64  mS9uOutsideExtra[][2] = {
++  { 0x81200000ULL, 0x00800000ULL },
++  { 0xA8000000ULL, 0x09000000ULL },
++  { 0xB4A00000ULL, 0x03600000ULL }
++};
++
++STATIC
++UINTN
++S9uOutsideExtra (UINT8 *Table, UINTN Capacity, UINTN Count, UINT64 WinBase, UINT64 WinSize, UINT64 *Bytes)
++{
++  UINTN   Extra;
++  UINTN   Index;
++  UINTN   At;
++  UINT64  Base;
++  UINT64  Size;
++  BOOLEAN Overlap;
++
++  for (Extra = 0; (Extra < ARRAY_SIZE (mS9uOutsideExtra)) && (Count < Capacity); Extra++) {
++    Base = mS9uOutsideExtra[Extra][0];
++    Size = mS9uOutsideExtra[Extra][1];
++    if ((Base < WinBase + WinSize) && (WinBase < Base + Size)) { continue; }
++    Overlap = FALSE;
++    for (Index = 0; Index < Count; Index++) {
++      if ((Base < DarwinRangeBase (Table, Index) + DarwinRangeSize (Table, Index)) &&
++          (DarwinRangeBase (Table, Index) < Base + Size)) { Overlap = TRUE; }
++    }
++    if (Overlap) { continue; }
++    DarwinRangeSet (Table, Count++, Base, Size);
++    *Bytes += Size;
++  }
++  // Ascending by base, as DarwinOutsideRanges leaves the table.
++  for (Index = 1; Index < Count; Index++) {
++    for (At = Index; (At > 0) && (DarwinRangeBase (Table, At - 1) > DarwinRangeBase (Table, At)); At--) {
++      Base = DarwinRangeBase (Table, At); Size = DarwinRangeSize (Table, At);
++      DarwinRangeSet (Table, At, DarwinRangeBase (Table, At - 1), DarwinRangeSize (Table, At - 1));
++      DarwinRangeSet (Table, At - 1, Base, Size);
++    }
++  }
++  return Count;
++}
++
+ STATIC
+ BOOLEAN
+ FindOutsideTable (CONST UINT8 *Tree, UINTN TreeSize, UINTN *TableOffset, UINTN *Capacity)
+@@ -684,6 +2177,64 @@ FindOutsideTable (CONST UINT8 *Tree, UINTN TreeSize, UINTN *TableOffset, UINTN *
+   return FALSE;
+ }
+ 
++// The value of the flattened tree's property Name (BdispBuffer.h): its offset and length. FALSE when the tree has
++// none, or more than one, or the value leaves the tree.
++STATIC
++BOOLEAN
++FindTreeProperty (CONST UINT8 *Tree, UINTN TreeSize, CONST CHAR8 *Name, UINTN *ValueOffset, UINT32 *ValueLength)
++{
++  CHAR8   Key[32];
++  UINTN   Offset;
++  UINT32  Length;
++  BOOLEAN Found;
++
++  ZeroMem (Key, sizeof (Key));
++  CopyMem (Key, Name, AsciiStrnLenS (Name, sizeof (Key) - 1));
++  Found = FALSE;
++  for (Offset = 0; Offset + 36 <= TreeSize; Offset += 4) {
++    if (CompareMem (Tree + Offset, Key, sizeof (Key)) != 0) { continue; }
++    Length = ReadUnaligned32 ((CONST UINT32 *)(Tree + Offset + 32)) & 0x7fffffff;
++    if (Found || (Length > TreeSize - Offset - 36)) { return FALSE; }
++    *ValueOffset = Offset + 36;
++    *ValueLength = Length;
++    Found = TRUE;
++  }
++  return Found;
++}
++
++// The bottom display buffer (BdispBuffer.h): the lowest place of free memory below 4 GiB that avoids the kept ranges,
++// the splash region and the loader's inputs, allocated as loader data. Called before the window is chosen; the
++// allocation is never freed. Returns the address, or 0 with Tries counting the refused candidates.
++STATIC
++UINT64
++AllocateBdisp (CONST UINT8 *Kept, UINTN KeptCount, CONST UINT8 *Inputs, UINTN InputCount, UINTN *Tries)
++{
++  EFI_MEMORY_DESCRIPTOR *Map;
++  EFI_PHYSICAL_ADDRESS  Candidate;
++  EFI_STATUS            Status;
++  UINTN                 Capacity;
++  UINTN                 Size;
++  UINTN                 Key;
++  UINTN                 Stride;
++  UINT64                From;
++  UINT64                Found;
++
++  *Tries = 0;
++  Map = NULL;
++  Capacity = 0;
++  Found = 0;
++  if (EFI_ERROR (GetMap (&Map, &Capacity, &Size, &Key, &Stride))) { if (Map != NULL) { FreePool (Map); } return 0; }
++  for (From = DARWIN_BDISP_ALIGN; *Tries < DARWIN_BDISP_TRIES; (*Tries)++) {
++    Candidate = DarwinBdispSelect (Map, Size, Stride, From, Kept, KeptCount, Inputs, InputCount);
++    if (Candidate == 0) { break; }
++    Status = gBS->AllocatePages (AllocateAddress, EfiLoaderData, DARWIN_BDISP_PAGES, &Candidate);
++    if (!EFI_ERROR (Status)) { Found = Candidate; break; }
++    From = Candidate + DARWIN_BDISP_ALIGN;
++  }
++  FreePool (Map);
++  return Found;
++}
++
+ // Fill the device tree's table from a memory map and report the usable bytes as the memory size. FALSE when the
+ // head is no longer whole, which the head allocation rules out.
+ STATIC
+@@ -826,6 +2377,22 @@ Boot (
+   UINTN                           OutsideCount;
+   UINT64                          OutsideBytes;
+   DARWIN_LOADER_INPUT             Inputs[DARWIN_INPUT_COUNT];
++  UINTN                           BdispOffset;
++  UINTN                           KeptOffset;
++  UINTN                           KeptCount;
++  UINT32                          PropertyLength;
++  UINT64                          BdispBase;
++  UINTN                           BdispTries;
++  UINT32                          BdispWhy;
++  UINT8                           BdispInputs[DARWIN_INPUT_COUNT * 16];
++  DARWIN_LOADER_INPUT             BdispLocated[DARWIN_INPUT_COUNT];
++  UINTN                           LoaderOffset;
++  UINTN                           LoaderCapacity;
++  UINTN                           LoaderCount;
++  UINTN                           LoaderMarkCount;
++  UINT64                          LoaderBytes;
++  UINT8                           LoaderMarks[DARWIN_LOADER_MARKS * 16];
++  UINT8                           LoaderAvoid[(2 + DARWIN_INPUT_COUNT) * 16];   // window, bottom buffer, inputs
+ 
+   (VOID)This;
+   if ((Request == NULL) || (Request->Volume == NULL) || (Request->KernelPath == NULL)) { return EFI_INVALID_PARAMETER; }
+@@ -864,14 +2431,17 @@ Boot (
+   Excluded = NULL;
+   ExcludedCount = 0;
+   Capacity = 0;
++  DbTrace (0x6B, 0); DbTrace (0x68, 0); DbTrace (0x87, 0xD1);
+   Status = gBS->HandleProtocol (Request->Volume, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+-  if (EFI_ERROR (Status)) { return Status; }
++  if (EFI_ERROR (Status)) { goto Fail; }
+   Status = Fs->OpenVolume (Fs, &Root);
+-  if (EFI_ERROR (Status)) { return Status; }
++  if (EFI_ERROR (Status)) { Root = NULL; goto Fail; }
+   Status = ReadFile (Root, Request->KernelPath, KERNEL_LIMIT, &Image, &ImageSize);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  DbTrace (0x87, 0xD2);
+   Status = ParseKernel (Image, ImageSize, &Kernel);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  DbTrace (0x87, 0xD3);
+   Length = StrSize (Request->KernelPath);
+   TreePath = AllocatePool (Length + 11 * sizeof (CHAR16));
+   if (TreePath == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Fail; }
+@@ -879,6 +2449,7 @@ Boot (
+   StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".adt");
+   Status = ReadFile (Root, TreePath, SIZE_16MB, &Tree, &TreeSize);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  DbTrace (0x87, 0xD4);
+   Offset = 0;
+   RamdiskOffset = MAX_UINTN;
+   TrustCacheOffset = MAX_UINTN;
+@@ -892,7 +2463,47 @@ Boot (
+   OutsideOffset = MAX_UINTN;
+   OutsideCapacity = 0;
+   if (!FindOutsideTable (Tree, TreeSize, &OutsideOffset, &OutsideCapacity)) { OutsideOffset = MAX_UINTN; }
++  // T43: the bottom display buffer's record (16 zero bytes) and the kept ranges it must avoid.
++  BdispOffset = MAX_UINTN;
++  BdispBase = 0;
++  BdispTries = 0;
++  BdispWhy = DARWIN_BDISP_WHY_RANGE;
++  KeptOffset = 0;
++  KeptCount = 0;
++  ZeroMem (BdispInputs, sizeof (BdispInputs));
++  if (FindTreeProperty (Tree, TreeSize, "darwinboot-bdisp-buffer", &BdispOffset, &PropertyLength)) {
++    if ((PropertyLength != DARWIN_BDISP_RECORD_SIZE) || !IsZeroBuffer ((UINT8 *)Tree + BdispOffset, PropertyLength)) {
++      Status = EFI_COMPROMISED_DATA;
++      goto Fail;
++    }
++  } else {
++    BdispOffset = MAX_UINTN;
++  }
++  if ((BdispOffset != MAX_UINTN) && FindTreeProperty (Tree, TreeSize, "darwinboot-memory-outside-kept", &KeptOffset, &PropertyLength)) {
++    if ((PropertyLength & 15) != 0) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++    KeptCount = PropertyLength / 16;
++  }
+   if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  // Unused loader data for XNU (LoaderMemory.h): marked here, before this loader allocates its first page.
++  LoaderOffset = MAX_UINTN;
++  LoaderCapacity = 0;
++  LoaderMarkCount = 0;
++  if (FindTreeProperty (Tree, TreeSize, "darwinboot-memory-loader", &LoaderOffset, &PropertyLength)) {
++    if ((PropertyLength < 16) || ((PropertyLength & 15) != 0) || !IsZeroBuffer ((UINT8 *)Tree + LoaderOffset, PropertyLength)) {
++      Status = EFI_COMPROMISED_DATA;
++      goto Fail;
++    }
++    LoaderCapacity = PropertyLength / 16;
++    Status = GetMap (&Map, &Capacity, &MapSize, &Key, &Stride);
++    if (EFI_ERROR (Status)) { goto Fail; }
++    LoaderMarkCount = DarwinLoaderMark (Map, MapSize, Stride, LoaderMarks);
++    // The later map gets a buffer of its own size: DarwinDescribeInputs and the last map need its spare room.
++    FreePool (Map);
++    Map = NULL;
++    Capacity = 0;
++  } else {
++    LoaderOffset = MAX_UINTN;
++  }
+   if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
+   if (Kernel.Base > MAX_UINT64 - WindowSize) { Status = EFI_LOAD_ERROR; goto Fail; }
+@@ -954,8 +2565,19 @@ Boot (
+     Status = EFI_COMPROMISED_DATA;
+     goto Fail;
+   }
++  DbTrace (0x87, 0xD5);
+   Status = ReadBootVideo (Video);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  // T43: the bottom display buffer, before the window is chosen (the window is chosen from free memory only).
++  if (BdispOffset != MAX_UINTN) {
++    LocateInputs (Request, BdispLocated);
++    for (Index = 0; Index < DARWIN_INPUT_COUNT; Index++) {
++      if (BdispLocated[Index].State & DARWIN_INPUT_LOCATED) {
++        DarwinRangeSet (BdispInputs, Index, BdispLocated[Index].Base, BdispLocated[Index].Size);
++      }
++    }
++    BdispBase = AllocateBdisp ((UINT8 *)Tree + KeptOffset, KeptCount, BdispInputs, DARWIN_INPUT_COUNT, &BdispTries);
++  }
+   RamdiskBytes = ALIGN_VALUE (KeepPacked ? Request->RamdiskSize : RamdiskExpandedSize, EFI_PAGE_SIZE);
+   if (ExcludedOffset == MAX_UINTN) {
+     Status = AllocateWindow (&Kernel, WindowSize, &Address);
+@@ -963,10 +2585,20 @@ Boot (
+   } else {
+     PlaceImage (BLOCK_SIZE + (Kernel.Base & (BLOCK_SIZE - 1)), &Kernel, TreeSize, RamdiskBytes, TrustCacheSize, AddonSize, PolicySize, &Layout);
+     HeadSize = ALIGN_VALUE (Layout.Used + DARWIN_WINDOW_RESERVE (WindowSize), EFI_PAGE_SIZE);
++    if (!DB_BOARD_THOR) {   // s9u mac20: Samsung's bootloader debug block (Linux DT sec-debug-pool, sec-log, sec-pmsg, sec-qcom-rdx,
++        // 0x880000000..0x88b900000) is free in this firmware's map. Reserve it so no window starts on it.
++      EFI_PHYSICAL_ADDRESS  SbAt;
++      EFI_PHYSICAL_ADDRESS  SbPage;
++      for (SbAt = 0x880000000ULL; SbAt < 0x88b900000ULL; SbAt += SIZE_1MB) {
++        SbPage = SbAt;
++        (VOID)gBS->AllocatePages (AllocateAddress, EfiReservedMemoryType, EFI_SIZE_TO_PAGES (SIZE_1MB), &SbPage);
++      }
++    }
+     Status = AllocateSpan (&Kernel, WindowSize, HeadSize, &Address);
+     Allocated = HeadSize;
+   }
+   if (EFI_ERROR (Status)) { goto Fail; }
++  DbTrace (0x87, 0xD6);
+   PlaceImage (Address, &Kernel, TreeSize, RamdiskBytes, TrustCacheSize, AddonSize, PolicySize, &Layout);
+   ArgsAddress = Layout.Args;
+   TreeAddress = Layout.Tree;
+@@ -1022,20 +2654,56 @@ Boot (
+     WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + PolicyOffset + 8), PolicySize);
+     FreePool (Policies); Policies = NULL;
+   }
++  DbTrace (0x87, 0xD7);
+   FreePool (Image); Image = NULL;
+   FreePool (Tree); Tree = NULL;
+   FreePool (TreePath); TreePath = NULL;
+   Root->Close (Root); Root = NULL;
++  if (!DB_BOARD_THOR) {   // db52: drop sheng-data-reset=1 so Data persists across boots (bs61 made it writable; reset was a bring-up crutch)
++    CHAR8  *Hit = AsciiStrStr (CommandLine, " sheng-data-reset=1");
++    if (Hit != NULL) {
++      CHAR8  *Src = Hit + 19;
++      while (*Src != '\0') { *Hit++ = *Src++; }
++      *Hit = '\0';
++    }
++  }
++  if (!DB_BOARD_THOR && (AsciiStrStr (CommandLine, "vsync=") == NULL)) {   // matches sheng-vsync= (iPadOS) and vsync= (macOS)   // db51: fake vsync timer (dropped in the 47->29 boot-arg trim)
++    AsciiStrCatS (CommandLine, sizeof (CommandLine), " vsync=120");
++  }
++  if (!DB_BOARD_THOR) {
++  S9uDdrProbe (CommandLine, sizeof (CommandLine));   // db12: before GetMap so the map stays current
++  S9uTouchProbe (CommandLine, sizeof (CommandLine));   // fb73: read-only touch bus state
++  S9uTouchPower (CommandLine, sizeof (CommandLine));   // fb78: GT9916 power-on + reset release (approved writes)
++  S9uGt9916Read (CommandLine, sizeof (CommandLine));   // fb86: SMMU pass-through for 0xa3, FW version + IC info + event buffer reads
++  S9uFgProbe (CommandLine, sizeof (CommandLine));      // fb93: read-only fuel-gauge bus state; last, after S9uTouchProbe cut the s9ddr tail
++  }
++  CopyMem (Args->CommandLine, CommandLine, sizeof (CommandLine));
+   // Every file is read; the block device is asked once more, and only for a tree that wants the record.
+   if (InputsOffset != MAX_UINTN) { LocateInputs (Request, Inputs); }
++  if (LoaderOffset != MAX_UINTN) {
++    ZeroMem (LoaderAvoid, sizeof (LoaderAvoid));
++    DarwinRangeSet (LoaderAvoid, 0, Address, WindowSize);
++    if (BdispBase != 0) { DarwinRangeSet (LoaderAvoid, 1, BdispBase, DARWIN_BDISP_SIZE); }
++    LocateInputs (Request, BdispLocated);
++    for (Index = 0; Index < DARWIN_INPUT_COUNT; Index++) {
++      if (BdispLocated[Index].State & DARWIN_INPUT_LOCATED) {
++        DarwinRangeSet (LoaderAvoid, 2 + Index, BdispLocated[Index].Base, BdispLocated[Index].Size);
++      }
++    }
++  }
+   Status = GetMap (&Map, &Capacity, &MapSize, &Key, &Stride);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  DbTrace (0x87, 0xD8);
+   Print (L"DARWINBOOT: ARM64 va=0x%lx pa=0x%lx args=0x%lx entry=0x%lx owned=0x%lx\n",
+          Kernel.Base, Address, ArgsAddress, Address + Kernel.Entry - Kernel.Base, (UINT64)WindowSize);
+   if (OutsideOffset != MAX_UINTN) {
+     // As this map gives it; the table XNU reads comes from the map ExitBootServices accepts.
+     OutsideCount = DarwinOutsideRanges (Map, MapSize, Stride, Address, WindowSize, SIZE_64KB, SIZE_1MB,
+                                         (UINT8 *)(UINTN)(TreeAddress + OutsideOffset), OutsideCapacity, &OutsideBytes);
++    if (!DB_BOARD_THOR) {
++    OutsideCount = S9uOutsideExtra ((UINT8 *)(UINTN)(TreeAddress + OutsideOffset), OutsideCapacity, OutsideCount,
++                                    Address, WindowSize, &OutsideBytes);
++    }
+     Print (L"DARWINBOOT: free memory outside the window: %lu ranges of %lu, 0x%lx bytes\n",
+            (UINT64)OutsideCount, (UINT64)OutsideCapacity, OutsideBytes);
+     for (Index = 0; Index < OutsideCount; Index++) {
+@@ -1044,6 +2712,19 @@ Boot (
+              DarwinRangeSize ((UINT8 *)(UINTN)(TreeAddress + OutsideOffset), Index));
+     }
+   }
++  if (LoaderOffset != MAX_UINTN) {
++    // As this map gives it; the table XNU reads comes from the map ExitBootServices accepts.
++    LoaderCount = DarwinLoaderRanges (Map, MapSize, Stride, LoaderMarks, LoaderMarkCount, LoaderAvoid, 2 + DARWIN_INPUT_COUNT,
++                                      (UINT8 *)(UINTN)(TreeAddress + LoaderOffset), LoaderCapacity, &LoaderBytes);
++    Print (L"DARWINBOOT: unused loader data: %lu blocks of %lu, 0x%lx bytes\n", (UINT64)LoaderCount, (UINT64)LoaderMarkCount, LoaderBytes);
++  }
++  if (BdispOffset != MAX_UINTN) {
++    // As this map gives it; the record XNU reads comes from the map ExitBootServices accepts.
++    BdispWhy = DarwinBdispVerify (Map, MapSize, Stride, BdispBase, DARWIN_BDISP_SIZE, Address, WindowSize,
++                                  (UINT8 *)(UINTN)(TreeAddress + KeptOffset), KeptCount, BdispInputs, DARWIN_INPUT_COUNT);
++    Print (L"DARWINBOOT: bdisp buffer pa=0x%lx size=0x%lx tries=%lu why=0x%x kept=%lu\n",
++           BdispBase, (UINT64)DARWIN_BDISP_SIZE, (UINT64)BdispTries, BdispWhy, (UINT64)KeptCount);
++  }
+   if (InputsOffset != MAX_UINTN) {
+     // The inputs as this map gives them; the records XNU reads come from the map ExitBootServices accepts.
+     DarwinDescribeInputs (Map, &MapSize, Capacity, Stride, Address, WindowSize, ExcludedOffset != MAX_UINTN, Inputs);
+@@ -1102,6 +2783,48 @@ Boot (
+           READ_SYSREG (id_aa64mmfr0_el1) & 0xF, (((READ_SYSREG (id_aa64mmfr0_el1) >> 28) & 0xF) == 0xF) ? "NOT supported" : "supported"));
+   DEBUG ((DEBUG_ERROR, "ID_AA64PFR0_EL1  0x%lx\n", READ_SYSREG (id_aa64pfr0_el1)));
+   DEBUG ((DEBUG_ERROR, "\nExiting boot services. A green bar across the top\nmarks the loader handoff before the kernel branch.\n"));
++  DbTrace (0x8C, 0); DbTrace (0x8D, 0); DbTrace (0x8E, 0); DbTrace (0x8F, 0);
++  // db7: Gunyah watchdog NOT armed: its ~32 s bite lands inside DarwinEnter's 17..33 s window clean
++  // (db6 measured 13.7..27.3 ms per 4 MiB) and turns every run into a silent reboot loop. cpu6 is the watchdog (mac65).
++  if (!DB_BOARD_THOR) {   // wd1: stop DxeCore's early watchdog core (cpu6) before DbStartWatchdogCore starts it again as the loader's watchdog
++    UINTN k2;
++    for (k2 = 0; k2 < gST->NumberOfTableEntries; k2++) {
++      if (CompareGuid (&gST->ConfigurationTable[k2].VendorGuid, &mS9uMemGuid)) {
++        S9U_MEM_TAB  *W = (S9U_MEM_TAB *)gST->ConfigurationTable[k2].VendorTable;
++        if ((W != NULL) && (W->WdPage != 0)) {
++          volatile UINT64 *C = (volatile UINT64 *)(UINTN)(W->WdPage + 0x808);
++          *C = 1;
++          __asm__ volatile ("dsb sy\n dc civac, %0\n dsb sy" :: "r" ((UINTN)C) : "memory");
++          gBS->Stall (5000);
++        }
++      }
++    }
++  }
++#if DB_BOARD_THOR
++  {   // T60 thor-wd (ThorWd.h): only an exact 0 or 2 leaves DbStartWatchdogCore, and only when the kernel can be told
++    UINT32                WdWhy;
++    UINT32                WdNonce = 0;
++    UINT32                WdMode = thor_wd_request (CommandLine, &WdWhy);
++    BOOLEAN               WdTold = (thor_wd_defang (CommandLine) != 0);
++    EFI_PHYSICAL_ADDRESS  WdPage = 0;
++
++    if ((WdMode == THOR_WD_OFF) && thor_wd_report (CommandLine, sizeof (CommandLine), THOR_WD_OFF, 0, 0)) {
++      WdTold = TRUE;
++    } else {
++      if (WdMode == THOR_WD_HB) { WdPage = DbStartHeartbeatCore (Address, WindowSize, &WdNonce); }
++      if (WdPage != 0) {
++        // No room for the report: the kernel sends no heartbeat, and the core resets at 75 beats.
++        if (thor_wd_report (CommandLine, sizeof (CommandLine), THOR_WD_HB, WdPage, WdNonce)) { WdTold = TRUE; }
++      } else {
++        DbStartWatchdogCore (Video[0], Video[2] * Video[4], Address, WindowSize);
++      }
++    }
++    if (WdTold) { CopyMem (Args->CommandLine, CommandLine, sizeof (CommandLine)); }
++  }
++#else
++  DbStartWatchdogCore (Video[0], Video[2] * Video[4], Address, WindowSize);
++#endif
++  DbTrace (0x87, 0xD9);
+   for (Attempt = 0; Attempt < 3; Attempt++) {
+     MapSize = Capacity;
+     Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &Stride, &Version);
+@@ -1111,9 +2834,22 @@ Boot (
+     }
+     // No boot service runs between this map and ExitBootServices, so the records and the tables describe the
+     // memory XNU gets and the free memory outside it.
++    // T43: the bottom display record first: zero, then written only when this map verifies the buffer.
++    if (BdispOffset != MAX_UINTN) {
++      BdispWhy = DarwinBdispRecord ((UINT8 *)(UINTN)(TreeAddress + BdispOffset), Map, MapSize, Stride, BdispBase, Address, WindowSize,
++                                    (UINT8 *)(UINTN)(TreeAddress + KeptOffset), KeptCount, BdispInputs, DARWIN_INPUT_COUNT);
++    }
+     if (OutsideOffset != MAX_UINTN) {
+       OutsideCount = DarwinOutsideRanges (Map, MapSize, Stride, Address, WindowSize, SIZE_64KB, SIZE_1MB,
+                                           (UINT8 *)(UINTN)(TreeAddress + OutsideOffset), OutsideCapacity, &OutsideBytes);
++      if (!DB_BOARD_THOR) {
++      OutsideCount = S9uOutsideExtra ((UINT8 *)(UINTN)(TreeAddress + OutsideOffset), OutsideCapacity, OutsideCount,
++                                      Address, WindowSize, &OutsideBytes);
++      }
++    }
++    if (LoaderOffset != MAX_UINTN) {
++      (VOID)DarwinLoaderRanges (Map, MapSize, Stride, LoaderMarks, LoaderMarkCount, LoaderAvoid, 2 + DARWIN_INPUT_COUNT,
++                                (UINT8 *)(UINTN)(TreeAddress + LoaderOffset), LoaderCapacity, &LoaderBytes);
+     }
+     if (InputsOffset != MAX_UINTN) {
+       DarwinDescribeInputs (Map, &MapSize, Capacity, Stride, Address, WindowSize, Excluded != NULL, Inputs);
+@@ -1126,6 +2862,7 @@ Boot (
+     }
+     Status = gBS->ExitBootServices (mImage, Key);
+     if (!EFI_ERROR (Status)) {
++      DbTrace (0x87, 0xDA);
+       if (Excluded == NULL) {
+         DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, WindowSize, Video[0], Video[2] * Video[4]);
+         CpuDeadLoop ();
+@@ -1155,6 +2892,7 @@ Fail:
+   if (TreePath != NULL) { FreePool (TreePath); }
+   if (Map != NULL) { FreePool (Map); }
+   if (Address != 0) { gBS->FreePages (Address, EFI_SIZE_TO_PAGES (Allocated)); }
++  DbTrace (0x6B, (UINT8)(0x80 | (Status & 0x3F))); DbTrace (0x87, 0xEF);
+   Print (L"DARWINBOOT: boot refused: %r; firmware retained\n", Status);
+   return Status;
+ }
+@@ -1180,6 +2918,9 @@ DarwinBootEntry (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
+   (VOID)SystemTable;
+   Status = gBS->LocateProtocol (&gUniXNULoaderProtocolGuid, NULL, &Existing);
+   if (!EFI_ERROR (Status)) { return EFI_ALREADY_STARTED; }
++#if !DB_BOARD_THOR
++  DbR1sMark ();   // r1s: this boot's mark in SDAM 0x7F47, the previous core state kept (NOTES 8)
++#endif
+   Status = gBS->HandleProtocol (ImageHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded);
+   if (EFI_ERROR (Status)) { return Status; }
+   mImage = ImageHandle;
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.inf b/DarwinBootPkg/Driver/DarwinBoot.inf
+index 3a199d4..8ca5915 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.inf
++++ b/DarwinBootPkg/Driver/DarwinBoot.inf
+@@ -12,7 +12,10 @@
+   PackedRamdisk.h
+   MemoryWindow.h
+   LoaderInputs.h
++  BdispBuffer.h
++  LoaderMemory.h
+   BootArgs.h
++  ThorWd.h
+   BootVideo.h
+   DiagFont.h
+   Entry.S
+diff --git a/DarwinBootPkg/Driver/Entry.S b/DarwinBootPkg/Driver/Entry.S
+index 2d34e4a..54ba7a1 100644
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -1,5 +1,15 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include <AsmMacroLib.h>
++#ifndef DB_BOARD_THOR
++#define DB_BOARD_THOR  0
++#endif
++#ifndef DB_WD_BEATS
++#if DB_BOARD_THOR
++#define DB_WD_BEATS  75
++#else
++#define DB_WD_BEATS  4095
++#endif
++#endif
+ 
+ ASM_FUNC(DarwinCurrentEl)
+   mrs x0, CurrentEL
+@@ -28,6 +38,9 @@ ASM_FUNC(DarwinFlush)
+ // PA (0 for none), x5=its size in bytes. EL1 only.
+ ASM_FUNC(DarwinEnter)
+   msr daifset, #15
++  mov x12, x4
++  lsr x13, x5, #4
++  bic x13, x13, #7
+   // Paint the top 1/16 of the framebuffer green (BGRA 0xFF00FF00)
+   // before cache maintenance, MMU shutdown and the branch to the kernel.
+   cbz x4, 2f
+@@ -59,6 +72,16 @@ ASM_FUNC(DarwinEnter)
+   ic iallu
+   dsb sy
+   isb
++  // db5: band 8 first pixel = 0xFF5A5A5A once the window clean is done (MMU still on -> clean the line)
++  cbz x12, 12f
++  mov x14, #8
++  madd x14, x13, x14, x12
++  movz w15, #0x5A5A
++  movk w15, #0xFF5A, lsl #16
++  str w15, [x14]
++  dc civac, x14
++  dsb sy
++12:
+   mrs x4, sctlr_el1
+   bic x4, x4, #1
+   bic x4, x4, #4
+@@ -68,4 +91,321 @@ ASM_FUNC(DarwinEnter)
+   tlbi vmalle1
+   dsb sy
+   isb
++  // db5: band 9 first pixel = 0xFFA5A5A5 with the MMU off, right before the branch
++  cbz x12, 13f
++  mov x14, #9
++  madd x14, x13, x14, x12
++  movz w15, #0xA5A5
++  movk w15, #0xFFA5, lsl #16
++  str w15, [x14]
++  dsb sy
++13:
+   br x1
++
++// S9U db2 watchdog core. Copied into a reserved page outside the kernel window and started on
++// another CPU with PSCI CPU_ON (MMU off, EL1). Parameters at page+0x800: delay ticks, SPMI
++// channel PA (0 = none), frame buffer PA (0 = none), band bytes. After the delay it samples the
++// first pixel of the green (DarwinEnter), blue (kernel entry) and magenta (before MMU on) bands,
++// writes SDAM 0x7F8D = 0x80|bits and 0x7F8C = 0xA5, then PSCI SYSTEM_RESET. r1s: SDAM 0x7F47 = B1 before the PSCI call;
++// if SYSTEM_RESET returns, 0x7F47 = B2 and PSCI SYSTEM_RESET2 (warm, cookie 0); if that returns too, 0x7F47 = B3, then wfe.
++ASM_FUNC(DbWdCore)
++  // db8: every period write SDAM 0x7F8D = 0x80 | bands (1 green, 2 blue = kernel entry, 4 magenta =
++  // before MMU on, 8 window clean done, 0x10 MMU off + branch) and then 0x7F8C = 0x10 + n (n = 1..150, low byte).
++  // After beat 39 write 0x7F8C = 0xA5 and PSCI SYSTEM_RESET. Whatever resets first, the last pair
++  // written shows how far the hand-off got.
++  adr x9, ASM_PFX(DbWdCore)
++  ldr x10, [x9, #0x800]
++  mrs x16, cntpct_el0
++  mov x17, #0
++10:
++  add x17, x17, #1
++  mul x18, x10, x17
++  add x18, x18, x16
++1:
++  isb
++  mrs x12, cntpct_el0
++  cmp x12, x18
++  b.lo 1b
++  bl 30f
++  ldr x11, [x9, #0x808]
++  cbz x11, 11f
++  mov w12, #0x8D
++  mov w13, w15
++  bl 20f
++  mov w12, #0x8C
++  add w13, w17, #0x10
++  bl 20f
++11:
++  cmp x17, #DB_WD_BEATS // daily2 (S9U 4095): 4095 beats (reset at boot write + ~32943 s = 9 h 9 min; was wd150 150): the daily image backstop
++  b.lo 10b
++  ldr x11, [x9, #0x808]
++  cbz x11, 9f
++  mov w12, #0x8C
++  mov w13, #0xA5
++  bl 20f
++9:
++  // r1s: 0x7F47 = B1 (SYSTEM_RESET next). x11 = the SDAM channel (0 = none: no markers, the PSCI calls still run)
++  cbz x11, 60f
++  mov w12, #0x47
++  mov w13, #0xB1
++  bl 20f
++60:
++  movz w0, #0x0009
++  movk w0, #0x8400, lsl #16
++  mov x1, xzr
++  mov x2, xzr
++  mov x3, xzr
++  smc #0
++  // r1s: only reached when SYSTEM_RESET returned: 0x7F47 = B2, then SYSTEM_RESET2 (SMC64 0xC4000012, reset_type 0 =
++  // SYSTEM_WARM_RESET, cookie 0; PSCI_FEATURES answered 0 = supported, NOTES 2.4). x9 and x11 are reloaded after each smc.
++  adr x9, ASM_PFX(DbWdCore)
++  ldr x11, [x9, #0x808]
++  cbz x11, 61f
++  mov w12, #0x47
++  mov w13, #0xB2
++  bl 20f
++61:
++  movz w0, #0x0012
++  movk w0, #0xC400, lsl #16
++  mov x1, xzr
++  mov x2, xzr
++  mov x3, xzr
++  smc #0
++  // r1s: SYSTEM_RESET2 returned too: 0x7F47 = B3, then wfe (as mac65w after a returned SYSTEM_RESET)
++  adr x9, ASM_PFX(DbWdCore)
++  ldr x11, [x9, #0x808]
++  cbz x11, 8f
++  mov w12, #0x47
++  mov w13, #0xB3
++  bl 20f
++8:
++  wfe
++  b 8b
++  // bands -> w15 (uses x19..x22)
++30:
++  mov w15, #0x80
++  ldr x19, [x9, #0x810]
++  cbz x19, 39f
++  ldr x20, [x9, #0x818]
++  ldr w21, [x19]
++  movz w22, #0xFF00
++  movk w22, #0xFF00, lsl #16
++  cmp w21, w22
++  b.ne 31f
++  orr w15, w15, #1
++31:
++  add x19, x19, x20
++  ldr w21, [x19]
++  movz w22, #0x00FF
++  movk w22, #0xFF00, lsl #16
++  cmp w21, w22
++  b.ne 32f
++  orr w15, w15, #2
++32:
++  add x19, x19, x20
++  ldr w21, [x19]
++  movz w22, #0x00FF
++  movk w22, #0xFFFF, lsl #16
++  cmp w21, w22
++  b.ne 33f
++  orr w15, w15, #4
++33:
++  ldr x19, [x9, #0x810]
++  mov x21, #8
++  madd x19, x20, x21, x19
++  ldr w21, [x19]
++  movz w22, #0x5A5A
++  movk w22, #0xFF5A, lsl #16
++  cmp w21, w22
++  b.ne 34f
++  orr w15, w15, #8
++34:
++  add x19, x19, x20
++  ldr w21, [x19]
++  movz w22, #0xA5A5
++  movk w22, #0xFFA5, lsl #16
++  cmp w21, w22
++  b.ne 39f
++  orr w15, w15, #0x10
++39:
++  ret
++20:
++  str w13, [x11, #0x10]
++  dsb sy
++  lsl w12, w12, #4
++  str w12, [x11]
++  dsb sy
++  mov x14, #20000
++21:
++  ldr w12, [x11, #8]
++  tbnz w12, #0, 22f
++  subs x14, x14, #1
++  b.ne 21b
++22:
++  ret
++ASM_FUNC(DbWdCoreEnd)
++  ret
++
++#if DB_BOARD_THOR
++// T60 thor-wd=2: the heartbeat core. Copied into a reserved page and started as DbWdCore is (MMU off, EL1). Every 8 s (page+0x800: ticks)
++// it reads the kernel's heartbeat word (page+0x880). Until that word is first nonzero it counts DB_WD_BEATS beats, as DbWdCore; from then
++// on it resets only after 15 beats in a row without a new nonzero value. page+0x8C0/4/8: its beat, age and last value, for the kernel's
++// log. ThorWd.h thor_wd_beat is the reference; tools/thor-wd-loader-check.py runs this code against it. Memory accesses to its own page
++// and the two PSCI resets of DbWdCore, nothing else.
++ASM_FUNC(DbWdHbCore)
++  adr x9, ASM_PFX(DbWdHbCore)
++  ldr x10, [x9, #0x800]
++  mrs x16, cntpct_el0
++  mov x17, #0
++  mov w19, #0             // last nonzero value seen
++  mov w20, #0             // beats since it changed
++10:
++  add x17, x17, #1
++  mul x18, x10, x17
++  add x18, x18, x16
++1:
++  isb
++  mrs x12, cntpct_el0
++  cmp x12, x18
++  b.lo 1b
++  ldr w12, [x9, #0x880]
++  cbz w12, 2f
++  cmp w12, w19
++  b.eq 2f
++  mov w19, w12
++  mov w20, #0
++  b 3f
++2:
++  cbz w19, 3f
++  add w20, w20, #1
++3:
++  str w17, [x9, #0x8C0]
++  str w20, [x9, #0x8C4]
++  str w19, [x9, #0x8C8]
++  dsb sy
++  cbnz w19, 4f
++  cmp x17, #DB_WD_BEATS
++  b.lo 10b
++  b 5f
++4:
++  cmp w20, #15
++  b.lo 10b
++5:
++  movz w0, #0x0009        // SYSTEM_RESET
++  movk w0, #0x8400, lsl #16
++  mov x1, xzr
++  mov x2, xzr
++  mov x3, xzr
++  smc #0
++  movz w0, #0x0012        // it returned: SYSTEM_RESET2, warm
++  movk w0, #0xC400, lsl #16
++  mov x1, xzr
++  mov x2, xzr
++  mov x3, xzr
++  smc #0
++8:
++  wfe
++  b 8b
++ASM_FUNC(DbWdHbCoreEnd)
++  ret
++#endif
++
++// r1s (mac-gpu/reset1/NOTES.md 8): called once per boot from DarwinBootEntry. SDAM 0x7F47 holds the loader watchdog core's last
++// state (DbWdCore: B1 before SYSTEM_RESET, B2 when it returned, B3 when SYSTEM_RESET2 returned too). Read it and write
++//   B1..B3 -> F0 | (state & 3) << 2   (this boot's mark, the previous boot's core state kept in bits 3-2)
++//   F0/F4/F8/FC -> unchanged          (a boot that stopped before the core keeps the older answer: key press, macb4b78)
++//   B0 -> F0, anything else or unreadable -> B0
++// Same arbiter walk as DbTrace (APID of PPID 0x7F with owner 0), read through the observer channel as DbRead, IRQ masked for the
++// whole sequence (DxeCore's pt tracer uses the same channel from its timer tick). Leaf, uses x1..x13 only, no stack, no globals.
++#if !DB_BOARD_THOR
++ASM_FUNC(DbR1sMark)
++  mrs x7, daif
++  msr daifset, #2
++  movz x1, #0x0C40, lsl #16
++  ldr w2, [x1]
++  movz w3, #0x7000, lsl #16
++  cmp w2, w3
++  b.lo 79f
++  movz w3, #0x8000, lsl #16
++  cmp w2, w3
++  b.hs 79f
++  ldr w4, [x1, #4]
++  and w4, w4, #0x7FF
++  mov x5, #0
++  movz x6, #0xD000
++  movk x6, #0x0C42, lsl #16
++  add x8, x1, #0x2000
++70:
++  cmp x5, x4
++  b.hs 79f
++  cmp x5, #0x400
++  b.hs 79f
++  ldr w9, [x8, x5, lsl #2]
++  cbz w9, 71f
++  ubfx w10, w9, #8, #12
++  cmp w10, #0x7F
++  b.ne 71f
++  ldr w10, [x6, x5, lsl #2]
++  tst w10, #7
++  b.eq 72f
++71:
++  add x5, x5, #1
++  b 70b
++72:
++  movz x8, #0x0C44, lsl #16
++  add x8, x8, x5, lsl #5
++  mov w9, #0x470
++  orr w9, w9, #0x8000000
++  str w9, [x8]
++  dsb sy
++  mov w11, #0x100
++  mov x10, #20000
++73:
++  ldr w9, [x8, #8]
++  tbnz w9, #0, 74f
++  subs x10, x10, #1
++  b.ne 73b
++  b 75f
++74:
++  cmp w9, #1
++  b.ne 75f
++  ldr w11, [x8, #0x18]
++  and w11, w11, #0xFF
++75:
++  sub w12, w11, #0xB1
++  cmp w12, #2
++  b.hi 76f
++  and w12, w11, #3
++  lsl w12, w12, #2
++  orr w13, w12, #0xF0
++  b 77f
++76:
++  mov w13, w11
++  lsr w12, w11, #4
++  cmp w12, #0xF
++  b.ne 78f
++  tst w11, #3
++  b.eq 77f
++78:
++  mov w13, #0xB0
++  cmp w11, #0xB0
++  b.ne 77f
++  mov w13, #0xF0
++77:
++  movz x8, #0x0C50, lsl #16
++  add x8, x8, x5, lsl #12
++  str w13, [x8, #0x10]
++  dsb sy
++  mov w9, #0x470
++  str w9, [x8]
++  dsb sy
++  mov x10, #20000
++80:
++  ldr w9, [x8, #8]
++  tbnz w9, #0, 79f
++  subs x10, x10, #1
++  b.ne 80b
++79:
++  msr daif, x7
++  ret
++#endif
+diff --git a/DarwinBootPkg/Driver/LoaderMemory.h b/DarwinBootPkg/Driver/LoaderMemory.h
+new file mode 100644
+index 0000000..6d0f5a8
+--- /dev/null
++++ b/DarwinBootPkg/Driver/LoaderMemory.h
+@@ -0,0 +1,131 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef DARWINBOOT_LOADER_MEMORY_H
++#define DARWINBOOT_LOADER_MEMORY_H
++
++// Loader data that nobody uses.
++//
++// OpenABL adds the DRAM that XBL leaves out of its memory map as system memory and allocates it as EfiLoaderData for
++// the operating system (Efi/Handover.c Promote). Nothing is stored in it. Memory of the same type that this loader or
++// a loader before it allocated holds data, so the type alone does not tell the two apart. Two facts do:
++//
++//  - the attributes. OpenABL adds its blocks with DARWIN_LOADER_ATTRIBUTE; the memory XBL describes has 0x100F, and an
++//    allocation keeps the attributes of the memory it is cut from.
++//  - the time. DarwinLoaderMark notes the blocks before this loader allocates its first page. DarwinLoaderRanges
++//    passes on a block only when the last memory map still has the same descriptor.
++//
++// The ranges go into /chosen/darwinboot-memory-loader, empty (base, size) pairs. A tree without it changes nothing.
++
++#include "MemoryWindow.h"
++
++#define DARWIN_LOADER_ATTRIBUTE  0xFULL           // UC, WC, WT, WB and nothing else
++#define DARWIN_LOADER_LIMIT      0x100000000ULL   // the low DRAM bank only
++#define DARWIN_LOADER_MARKS      32
++#define DARWIN_LOADER_ALIGN      0x10000ULL
++#define DARWIN_LOADER_MINIMUM    0x100000ULL
++
++STATIC
++BOOLEAN
++DarwinLoaderBlock (CONST EFI_MEMORY_DESCRIPTOR *Descriptor)
++{
++  return (Descriptor->Type == EfiLoaderData) && (Descriptor->Attribute == DARWIN_LOADER_ATTRIBUTE) &&
++         (Descriptor->PhysicalStart < DARWIN_LOADER_LIMIT) &&
++         (Descriptor->NumberOfPages >= DARWIN_LOADER_MINIMUM / EFI_PAGE_SIZE) &&
++         (Descriptor->NumberOfPages <= (DARWIN_LOADER_LIMIT - Descriptor->PhysicalStart) / EFI_PAGE_SIZE);
++}
++
++// Note the blocks of Map in Marks, DARWIN_LOADER_MARKS (base, size) pairs. Returns their number, 0 when they do not fit.
++STATIC
++UINTN
++DarwinLoaderMark (CONST VOID *Map, UINTN MapSize, UINTN Stride, UINT8 *Marks)
++{
++  CONST EFI_MEMORY_DESCRIPTOR  *Descriptor;
++  UINTN                        Offset;
++  UINTN                        Count;
++
++  Count = 0;
++  for (Offset = 0; Offset + Stride <= MapSize; Offset += Stride) {
++    Descriptor = (CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset);
++    if (!DarwinLoaderBlock (Descriptor)) { continue; }
++    if (Count == DARWIN_LOADER_MARKS) { return 0; }
++    DarwinRangeSet (Marks, Count++, Descriptor->PhysicalStart, Descriptor->NumberOfPages * EFI_PAGE_SIZE);
++  }
++  return Count;
++}
++
++// Whether [Base, Base + Size) shares a byte with a pair of Table. Pairs of size zero are unused.
++STATIC
++BOOLEAN
++DarwinLoaderHits (UINT64 Base, UINT64 Size, CONST UINT8 *Table, UINTN Count)
++{
++  UINTN   Index;
++  UINT64  Start;
++  UINT64  Length;
++
++  for (Index = 0; Index < Count; Index++) {
++    Start = DarwinRangeBase (Table, Index);
++    Length = DarwinRangeSize (Table, Index);
++    if ((Length != 0) && (Start < Base + Size) && ((Length > MAX_UINT64 - Start) || (Base < Start + Length))) { return TRUE; }
++  }
++  return FALSE;
++}
++
++// Write the marked blocks that Map still describes the same way, and that share nothing with another descriptor or
++// with a pair of Avoid, into Table (Capacity pairs, unused ones zeroed). Returns their number and bytes; none at all
++// when they do not fit.
++STATIC
++UINTN
++DarwinLoaderRanges (
++  CONST VOID   *Map,
++  UINTN        MapSize,
++  UINTN        Stride,
++  CONST UINT8  *Marks,
++  UINTN        MarkCount,
++  CONST UINT8  *Avoid,
++  UINTN        AvoidCount,
++  UINT8        *Table,
++  UINTN        Capacity,
++  UINT64       *Bytes
++  )
++{
++  CONST EFI_MEMORY_DESCRIPTOR  *Descriptor;
++  UINTN                        Offset;
++  UINTN                        Index;
++  UINTN                        Count;
++  UINTN                        Same;
++  UINTN                        Other;
++  UINT64                       Base;
++  UINT64                       Size;
++  UINT64                       End;
++
++  *Bytes = 0;
++  Count = 0;
++  for (Index = 0; Index < Capacity; Index++) { DarwinRangeSet (Table, Index, 0, 0); }
++  for (Index = 0; Index < MarkCount; Index++) {
++    Base = DarwinRangeBase (Marks, Index);
++    Size = DarwinRangeSize (Marks, Index);
++    Same = 0;
++    Other = 0;
++    for (Offset = 0; Offset + Stride <= MapSize; Offset += Stride) {
++      Descriptor = (CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset);
++      if (DarwinLoaderBlock (Descriptor) && (Descriptor->PhysicalStart == Base) &&
++          (Descriptor->NumberOfPages == Size / EFI_PAGE_SIZE)) { Same++; continue; }
++      if ((Descriptor->NumberOfPages != 0) && (Descriptor->PhysicalStart < Base + Size) &&
++          ((Descriptor->NumberOfPages > (MAX_UINT64 - Descriptor->PhysicalStart) / EFI_PAGE_SIZE) ||
++           (Base < Descriptor->PhysicalStart + Descriptor->NumberOfPages * EFI_PAGE_SIZE))) { Other++; }
++    }
++    if ((Same != 1) || (Other != 0) || DarwinLoaderHits (Base, Size, Avoid, AvoidCount)) { continue; }
++    End = (Base + Size) & ~(DARWIN_LOADER_ALIGN - 1);
++    Base = (Base + DARWIN_LOADER_ALIGN - 1) & ~(DARWIN_LOADER_ALIGN - 1);
++    if ((Base >= End) || (End - Base < DARWIN_LOADER_MINIMUM)) { continue; }
++    if (Count == Capacity) {
++      for (Index = 0; Index < Capacity; Index++) { DarwinRangeSet (Table, Index, 0, 0); }
++      *Bytes = 0;
++      return 0;
++    }
++    DarwinRangeSet (Table, Count++, Base, End - Base);
++    *Bytes += End - Base;
++  }
++  return Count;
++}
++
++#endif
+diff --git a/DarwinBootPkg/Driver/ThorWd.h b/DarwinBootPkg/Driver/ThorWd.h
+new file mode 100644
+index 0000000..bd6632b
+--- /dev/null
++++ b/DarwinBootPkg/Driver/ThorWd.h
+@@ -0,0 +1,210 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef THOR_WD_H
++#define THOR_WD_H
++// AYN Thor, round T60: the boot argument thor-wd, shared by the loader (DarwinBoot, DB_BOARD=THOR; its copy of this file is identical)
++// and the kernel (ThorWatchdog.cpp). Pure logic, no includes, host-tested by ThorWdTests.cpp.
++//   thor-wd absent or 1  the loader's watchdog core resets the board after 75 beats of 8 s, as before T60
++//   thor-wd=0            no watchdog core, no timed reset
++//   thor-wd=2            the core resets only when the kernel's heartbeat word stops changing for 15 beats (120 s); until the kernel's
++//                        first heartbeat the 75-beat limit holds
++// Every other value, a bare name and a repeated argument mean 1.
++// The loader reports what it did in a second token it appends to the kernel's command line: thor-wdl=0, or
++// thor-wdl=2:<page, 16 hex digits>:<nonce, 8 hex digits>. The kernel relaxes its own limits only when that token agrees with thor-wd,
++// so an older loader, a core that did not start or a full command line leave every limit as it was.
++
++#define THOR_WD_OFF 0u
++#define THOR_WD_ON 1u
++#define THOR_WD_HB 2u
++#define THOR_WD_BEATS 75u         // beats of 8 s without any heartbeat (DB_WD_BEATS)
++#define THOR_WD_STALE 15u         // beats of 8 s with an unchanged heartbeat word
++#define THOR_WD_CMDLINE 1024u     // boot_args CommandLine
++// The core's page (EfiReservedMemoryType, below the kernel's window; the firmware may take it from either DRAM bank, T65). 0x000 code, 0x800 the parameters of DbWdCore, then:
++#define THOR_WD_P_MAGIC 0x840u    // THOR_WD_MAGIC, nonce (loader)
++#define THOR_WD_P_NONCE 0x844u
++#define THOR_WD_P_HB 0x880u       // the heartbeat word (kernel); 0 = never started
++#define THOR_WD_P_BEAT 0x8C0u     // the core's beat, age and last heartbeat seen (core)
++#define THOR_WD_P_AGE 0x8C4u
++#define THOR_WD_P_SEEN 0x8C8u
++#define THOR_WD_PAGE 0x1000u
++#define THOR_WD_MAGIC 0x32445754u // "TWD2"
++
++enum {THOR_WD_WHY_ABSENT, THOR_WD_WHY_OK, THOR_WD_WHY_VALUE, THOR_WD_WHY_TWICE};
++
++static inline int thor_wd_sep(char c) {return c == ' ' || c == '\t' || c == 0;}   // pexpert/gen/bootargs.c isargsep
++
++// Tokens whose name is exactly `name` (with or without '='). *value: the first one's text after '=', or 0 for a bare name.
++static inline unsigned thor_wd_find(const char *args, const char *name, const char **value) {
++    unsigned n = 0;
++    *value = 0;
++    for (const char *p = args; *p;) {
++        while (*p && thor_wd_sep(*p)) ++p;
++        const char *q = p, *m = name;
++        while (*m && *q == *m) {++q; ++m;}
++        if (*p && !*m && (*q == '=' || thor_wd_sep(*q))) {
++            if (!n && *q == '=') *value = q + 1;
++            ++n;
++        }
++        while (!thor_wd_sep(*p)) ++p;
++    }
++    return n;
++}
++
++// The mode thor-wd asks for: 0 and 2 only for the exact texts "0" and "2", given once.
++static inline unsigned thor_wd_request(const char *args, unsigned *why) {
++    const char *v;
++    const unsigned n = thor_wd_find(args, "thor-wd", &v);
++    *why = n == 0u ? THOR_WD_WHY_ABSENT : n > 1u ? THOR_WD_WHY_TWICE : THOR_WD_WHY_VALUE;
++    if (n != 1u || !v || *v < '0' || *v > '2' || !thor_wd_sep(v[1])) return THOR_WD_ON;
++    *why = THOR_WD_WHY_OK;
++    return (unsigned)*v - (unsigned)'0';
++}
++
++// Loader: a thor-wdl token that came with the entry's arguments is not the loader's; its first letter is changed. Returns how many.
++static inline unsigned thor_wd_defang(char *args) {
++    unsigned n = 0;
++    const char *v;
++    while (thor_wd_find(args, "thor-wdl", &v)) {
++        for (char *p = args; *p;) {
++            while (*p && thor_wd_sep(*p)) ++p;
++            const char *m = "thor-wdl";
++            char *q = p;
++            while (*m && *q == *m) {++q; ++m;}
++            if (*p && !*m && (*q == '=' || thor_wd_sep(*q))) {*p = 'x'; ++n;}
++            while (!thor_wd_sep(*p)) ++p;
++        }
++    }
++    return n;
++}
++
++static inline char *thor_wd_hex(char *p, unsigned long long v, unsigned digits) {
++    while (digits--) *p++ = "0123456789abcdef"[(v >> (4u * digits)) & 15u];
++    return p;
++}
++
++// Loader: append the report. 0 (and nothing written) when it does not fit in cap bytes with its NUL.
++static inline int thor_wd_report(char *args, unsigned cap, unsigned mode, unsigned long long page, unsigned nonce) {
++    const char *head = mode == THOR_WD_HB ? " thor-wdl=2:" : " thor-wdl=0";
++    unsigned len = 0, need = 0;
++    while (args[len]) ++len;
++    while (head[need]) ++need;
++    if (mode == THOR_WD_HB) need += 25u;
++    if (len + need + 1u > cap) return 0;
++    char *p = args + len;
++    while (*head) *p++ = *head++;
++    if (mode == THOR_WD_HB) {p = thor_wd_hex(p, page, 16u); *p++ = ':'; p = thor_wd_hex(p, nonce, 8u);}
++    *p = 0;
++    return 1;
++}
++
++static inline const char *thor_wd_unhex(const char *p, unsigned digits, unsigned long long *v) {
++    *v = 0;
++    for (; digits; --digits, ++p) {
++        const char c = *p;
++        if (c >= '0' && c <= '9') *v = *v << 4 | ((unsigned long long)c - (unsigned long long)'0');
++        else if (c >= 'a' && c <= 'f') *v = *v << 4 | ((unsigned long long)c - (unsigned long long)'a' + 10ull);
++        else return 0;
++    }
++    return p;
++}
++
++// Kernel: what the loader runs. THOR_WD_ON unless its one report agrees with thor-wd.
++struct thor_wd_boot {unsigned req, why, loader, nonce; unsigned long long page;};
++static inline void thor_wd_read(const char *args, struct thor_wd_boot *b) {
++    const char *v;
++    unsigned long long page = 0, nonce = 0;
++    b->req = thor_wd_request(args, &b->why);
++    b->loader = THOR_WD_ON; b->nonce = 0; b->page = 0;
++    if (thor_wd_find(args, "thor-wdl", &v) != 1u || !v) return;
++    if (b->req == THOR_WD_OFF && v[0] == '0' && thor_wd_sep(v[1])) {b->loader = THOR_WD_OFF; return;}
++    if (b->req != THOR_WD_HB || v[0] != '2' || v[1] != ':') return;
++    if (!(v = thor_wd_unhex(v + 2, 16u, &page)) || *v != ':' || !(v = thor_wd_unhex(v + 1, 8u, &nonce)) || !thor_wd_sep(*v)) return;
++    b->loader = THOR_WD_HB; b->page = page; b->nonce = (unsigned)nonce;
++}
++
++// Kernel: may the timed limits (bs48 after publication, the bottom panel's 570 s) be dropped? seen: the core's THOR_WD_P_SEEN, nonzero
++// once the core itself has left its 75-beat limit.
++static inline int thor_wd_hold(unsigned loader, unsigned seen) {
++    return loader == THOR_WD_OFF || (loader == THOR_WD_HB && seen != 0u);
++}
++
++// Kernel: is the reported page one the heartbeat may be written to? 0, or why not (bits). Checked before the page is mapped; the magic
++// and the nonce are compared after mapping it, before the first store.
++#define THOR_WD_BAD_ALIGN 1u
++#define THOR_WD_BAD_WINDOW 2u     // not wholly below the kernel's window
++#define THOR_WD_BAD_RUN 4u        // inside memory the kernel took over outside its window
++#define THOR_WD_BAD_MANAGED 8u    // a page the kernel's allocator manages
++#define THOR_WD_BAD_MAGIC 16u
++#define THOR_WD_BAD_MAP 32u
++#define THOR_WD_BAD_CARVE 64u     // overlaps a range the devicetree reserves, or the audio driver's fixed buffer
++#define THOR_WD_BAD_DRAM 128u     // not wholly inside one memory range of the devicetree
++#define THOR_WD_RUNS 64u          // ARM_VM_OUTSIDE_RANGES (arm_vm_init.c)
++// T65: Thor's devicetree (thor-live.dts; tools/thor-wd-dt-check.py compares both tables with it), [base, end) pairs. Until T65 only the
++// high bank was accepted; the firmware gave 0xc38fd000 (round T60), so the kernel sent no heartbeat.
++static inline int thor_wd_in_dram(unsigned long long page) {
++    static const unsigned long long dram[] = {   // /memory reg, without its empty entry
++        0x80000000ull, 0x80e00000ull, 0x811d0000ull, 0xd8000000ull, 0xd8140000ull, 0xd8160000ull, 0xe1bb0000ull, 0x100000000ull,
++        0x880000000ull, 0x8b8400000ull, 0x8c0000000ull, 0xa00000000ull, 0xa00000000ull, 0xc00000000ull};
++    for (unsigned i = 0; i < sizeof dram / sizeof dram[0]; i += 2u)
++        if (page >= dram[i] && page < dram[i + 1u] && dram[i + 1u] - page >= THOR_WD_PAGE) return 1;
++    return 0;
++}
++static inline int thor_wd_in_carveout(unsigned long long page) {
++    static const unsigned long long carve[] = {   // /reserved-memory, every node with a reg; neighbours joined
++        0x80000000ull, 0x81200000ull,   // hyp, cpusys-vm, hyp-tags, hyp-tags-reserved
++        0x81a00000ull, 0x81cf5000ull,   // xbl-dt-log, aop-cmd-db, aop-config, chipinfo
++        0x81d00000ull, 0x81f20000ull,   // smem, adsp-mhi
++        0x82600000ull, 0x82800000ull,   // global-sync, tz-stat
++        0x9b09a000ull, 0x9b09c000ull,   // gpu-micro-code
++        0x9b100000ull, 0x9b300000ull,   // spss, spu-secure-shared-memory
++        0x9bb00000ull, 0xa2a80000ull,   // video, cvp, cdsp, q6-cdsp-dtb, q6-adsp-dtb, adspslpi
++        0xb8000000ull, 0xbab00000ull,   // splash
++        0xd8100000ull, 0xd8800000ull,   // xbl-sc, cpucp-fw, qtee
++        0xe6440000ull, 0xe671d000ull,   // hwfence-shbuf
++        0xfce00000ull, 0xffe00000ull,   // hyp-ext-tags, hyp-ext-reserved, llcc_lpi
++        0xd0000000ull, 0xd0010000ull};  // not in the devicetree: AudioProbe.cpp kLowBuffer, AdspProbe.cpp kAmpLow
++    for (unsigned i = 0; i < sizeof carve / sizeof carve[0]; i += 2u)
++        if (page < carve[i + 1u] && carve[i] < page + THOR_WD_PAGE) return 1;
++    return 0;
++}
++static inline unsigned thor_wd_page_bad(unsigned long long page, unsigned long long win, const unsigned long long *runs, unsigned nruns, int managed) {
++    unsigned bad = 0;
++    if (page & (THOR_WD_PAGE - 1u)) bad |= THOR_WD_BAD_ALIGN;
++    if (page >= win || win - page < THOR_WD_PAGE) bad |= THOR_WD_BAD_WINDOW;
++    if (!thor_wd_in_dram(page)) bad |= THOR_WD_BAD_DRAM;
++    if (thor_wd_in_carveout(page)) bad |= THOR_WD_BAD_CARVE;
++    for (unsigned i = 0; i < nruns; ++i)
++        if (page < runs[2u * i + 1u] && runs[2u * i] < page + THOR_WD_PAGE) bad |= THOR_WD_BAD_RUN;
++    if (managed) bad |= THOR_WD_BAD_MANAGED;
++    return bad;
++}
++
++// Kernel: send a heartbeat now? Not after a panic (for good: the panic screen parks one CPU, the others and this thread run on), and not
++// while the boot log's writer, in its running state, has finished no round for THOR_WD_LOG_MS (its rounds write to the UFS every 2 s).
++#define THOR_WD_LOG_MS 120000u
++#define THOR_WD_PERIOD_MS 5000u
++enum {THOR_WD_BEAT, THOR_WD_SKIP, THOR_WD_PANIC};
++struct thor_wd_live {unsigned rounds; unsigned long long since_ms;};
++static inline int thor_wd_alive(struct thor_wd_live *l, int panicked, unsigned log_state, unsigned rounds, unsigned long long now_ms) {
++    if (panicked) return THOR_WD_PANIC;
++    if (log_state != 2u || rounds != l->rounds) {l->rounds = rounds; l->since_ms = now_ms; return THOR_WD_BEAT;}
++    return now_ms - l->since_ms >= THOR_WD_LOG_MS ? THOR_WD_SKIP : THOR_WD_BEAT;
++}
++
++static inline unsigned thor_wd_next(unsigned hb) {return hb + 1u ? hb + 1u : 1u;}   // never 0
++
++// The heartbeat core's decision at one beat: the reference for Entry.S DbWdHbCore, which tools/thor-wd-loader-check.py runs against it.
++struct thor_wd_core {unsigned beat, age, seen;};
++static inline int thor_wd_beat(struct thor_wd_core *c, unsigned hb) {
++    ++c->beat;
++    if (hb != 0u && hb != c->seen) {c->seen = hb; c->age = 0;}
++    else if (c->seen) ++c->age;
++    return c->seen ? c->age >= THOR_WD_STALE : c->beat >= THOR_WD_BEATS;
++}
++
++// Kernel: native_thor_wd (ThorWatchdog.cpp) and its row (BootLog.c). bs48, bottom: the limit in force in seconds, 0 none.
++// st: 1 no heartbeat needed, 2 heartbeat running, 3 stopped after a panic, -1 page refused (bad = THOR_WD_BAD_*), -2 no thread.
++enum {TW_ST, TW_REQ, TW_WHY, TW_LOADER, TW_HOLD, TW_BS48, TW_BOTTOM, TW_BAD, TW_PA_HI, TW_PA_LO, TW_HB, TW_SEEN, TW_BEAT, TW_AGE, TW_SKIP, THOR_WD_WORDS};
++#define THOR_WD_S_FMT "[thor wd] S req=%u why=%u loader=%u bs48=%us bottom=%us st=%d bad=%x pa=%x%08x hb=%u seen=%u beat=%u age=%u skip=%u"
++static inline unsigned thor_wd_bs48_s(int hold, int arg0) {return hold || arg0 ? 0u : 1300u;}
++static inline unsigned thor_wd_bottom_s(int hold, int given, unsigned value) {return given ? value : hold ? 0u : 570u;}
++#endif
+diff --git a/DarwinBootPkg/Driver/WindowSize.h b/DarwinBootPkg/Driver/WindowSize.h
+index 055549a..ba56491 100644
+--- a/DarwinBootPkg/Driver/WindowSize.h
++++ b/DarwinBootPkg/Driver/WindowSize.h
+@@ -4,6 +4,10 @@
+ // Allocation still requires one real conventional-memory run. This is a
+ // parser bound, never a declaration of available RAM or an allocation fallback.
+ static inline int DarwinWindowSizeValid(unsigned long long size) {
+-  return size >= 0x10000000ULL && size <= 0x200000000ULL && !(size & 0x1fffffULL);
++#if defined(DB_BOARD_THOR) && DB_BOARD_THOR
++  return size >= 0x10000000ULL && size <= 0x400000000ULL && !(size & 0x1fffffULL);   // Thor: 16 GiB, as upstream 59fcf5d
++#else
++  return size >= 0x10000000ULL && size <= 0x300000000ULL && !(size & 0x1fffffULL);
++#endif
+ }
+ #endif
