@@ -1,5 +1,11 @@
 # macOS on the AYN Thor
 
+[![Status: early](https://img.shields.io/badge/status-early-orange)](docs/install.md#what-has-been-tested)
+[![macOS 27.3 (26C5035r)](https://img.shields.io/badge/macOS-27.3%20(26C5035r)-black?logo=apple)](docs/install.md#requirements)
+[![Device: AYN Thor (QCS8550)](https://img.shields.io/badge/device-AYN%20Thor%20(QCS8550)-blue)](docs/install.md#requirements)
+[![License: BSD-2-Clause-Patent and others](https://img.shields.io/badge/license-BSD--2--Clause--Patent%20and%20others-green)](NOTICE.md)
+[![Last commit](https://img.shields.io/github/last-commit/kira-ariaki/thor-macos)](https://github.com/kira-ariaki/thor-macos/commits/main)
+
 Board support for running macOS 27.3 natively on the AYN Thor (QCS8550), based on [UniXNU](https://github.com/UniXNU/UniXNU) and derived from [UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng).
 
 **Early. The install procedure in [docs/install.md](docs/install.md) has not been run on a device from start to finish.** One Thor has started builds from this repository, including a first start on new Data. The partition script has only been rehearsed on a disk image. Installing needs a separate partition on internal storage, and a mistake there can erase the device.
