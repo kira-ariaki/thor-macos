@@ -4,7 +4,7 @@ Board support for running macOS 27.3 natively on the AYN Thor (QCS8550), based o
 
 **Early. The install procedure in [docs/install.md](docs/install.md) has not been run on a device from start to finish.** One Thor has started builds from this repository, including a first start on new Data. The partition script has only been rehearsed on a disk image. Installing needs a separate partition on internal storage, and a mistake there can erase the device.
 
-macOS sits beside Armada and is started by OpenABL.
+macOS sits beside Armada and is started by OpenABL. The keyboard and trackpad on the bottom screen come from [PocketDeck](https://github.com/kira-ariaki/pocketdeck), which the install guide builds and adds.
 
 ## Status on the one tested device
 
